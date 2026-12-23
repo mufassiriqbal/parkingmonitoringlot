@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchStatus, getParkingSocketUrl } from "@/lib/api";
 import type { HistoryEvent, ParkingStatus } from "@/lib/types";
 
@@ -69,6 +69,17 @@ export function useParkingSocket() {
   const [apiError, setApiError] = useState<string | null>(null);
   const statusRef = useRef<ParkingStatus | null>(null);
   const unknownLoggedRef = useRef(false);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const next = await fetchStatus();
+      statusRef.current = next;
+      setStatus(next);
+      setApiError(null);
+    } catch (reason: unknown) {
+      setApiError(reason instanceof Error ? reason.message : "API offline.");
+    }
+  }, []);
 
   useEffect(() => {
     let stopped = false;
@@ -171,5 +182,5 @@ export function useParkingSocket() {
     };
   }, []);
 
-  return { status, transitions, connected, apiError };
+  return { status, transitions, connected, apiError, refreshStatus };
 }

@@ -5,16 +5,22 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
+from app.api.video_routes import router as video_router
 from app.services.parking_service import service
+from app.video.video_service import video
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    service.start()
     try:
+        service.start()
+        video.start()
         yield
     finally:
-        service.stop()
+        try:
+            video.stop()
+        finally:
+            service.stop()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -26,3 +32,4 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router)
+app.include_router(video_router)

@@ -1,9 +1,11 @@
 import logging
+import re
 import subprocess
 import threading
 import time
 from collections import deque
 from pathlib import Path
+from typing import Callable
 
 from app.core.logging_utils import mask_rtsp
 
@@ -18,11 +20,15 @@ class CameraBridge:
         rtmp_base_url: str,
         stream_key: str,
         ffmpeg_path: str = "ffmpeg",
+        on_publish_failed: Callable[[], None] | None = None,
+        on_publish_success: Callable[[], None] | None = None,
     ) -> None:
         self._rtsp_url = rtsp_url
         self._rtmp_base_url = rtmp_base_url
         self._stream_key = stream_key
         self._ffmpeg_path = ffmpeg_path
+        self._on_publish_failed = on_publish_failed
+        self._on_publish_success = on_publish_success
         self._stop_event = threading.Event()
         self._process_lock = threading.Lock()
         self._process: subprocess.Popen[str] | None = None
@@ -151,7 +157,14 @@ class CameraBridge:
         if process.stderr is None:
             return
         for line in process.stderr:
-            lines.append(self._redact(line.rstrip()))
+            message = line.rstrip()
+            lines.append(self._redact(message))
+            if "publish failed" in message.casefold():
+                if self._on_publish_failed is not None:
+                    self._on_publish_failed()
+            elif re.match(r"frame=\s*[1-9]\d*\b", message.lstrip()):
+                if self._on_publish_success is not None:
+                    self._on_publish_success()
 
     def _redact(self, value: str) -> str:
         redacted = mask_rtsp(value)

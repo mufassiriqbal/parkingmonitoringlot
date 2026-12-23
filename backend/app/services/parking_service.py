@@ -2,9 +2,11 @@ import logging
 import threading
 import time
 from collections import deque
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 from typing_extensions import TypedDict
 
 from app.ai.detector import VehicleDetector
@@ -14,13 +16,13 @@ from app.core.logging_utils import mask_rtsp
 from app.database.mongo import MongoStore
 from app.database.writer import EventWriter
 from app.ingest.rtsp_reader import RTSPReader
+from app.parking.layout_store import load_layout
 from app.parking.occupancy import OccupancySnapshot, OccupancyTracker
-from app.parking.slots import SlotConfig, load_slots
+from app.parking.slots import SlotConfig
 
 
 logger = logging.getLogger(__name__)
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-SLOTS_PATH = BACKEND_DIR.parent / "config" / "parking_slots.json"
 
 
 class CameraSnapshot(TypedDict):
@@ -137,14 +139,14 @@ class ParkingService:
             }
             self._history_cache = []
 
-        slot_config = load_slots(SLOTS_PATH)
+        slot_config = load_layout(settings.CAMERA_ID)
         with self._lock:
             self._slot_config = slot_config
         if slot_config is None:
             logger.error(
                 "Parking slot configuration is missing at %s; "
                 "occupancy tracking is disabled",
-                SLOTS_PATH,
+                "config/parking_slots.json",
             )
             self._tracker = None
             self._occupancy_snapshot = None
@@ -268,6 +270,70 @@ class ParkingService:
     def db_connected(self) -> bool:
         mongo_store = self._mongo_store
         return mongo_store is not None and mongo_store.connected
+
+    @property
+    def mongo_store(self) -> MongoStore | None:
+        with self._lock:
+            return self._mongo_store
+
+    def latest_frame(self) -> np.ndarray | None:
+        with self._lock:
+            reader = self._reader
+        if reader is None:
+            return None
+        frame, _, _ = reader.get_latest()
+        return frame
+
+    def apply_layout(self, config: SlotConfig) -> None:
+        with self._lock:
+            previous_tracker = self._tracker
+            tracker = OccupancyTracker(config)
+            now = time.time()
+            previous_states = (
+                previous_tracker._states if previous_tracker is not None else {}
+            )
+            for slot_id, state in tracker._states.items():
+                previous_state = previous_states.get(slot_id)
+                if previous_state is not None:
+                    tracker._states[slot_id] = previous_state
+                else:
+                    state.confirmed_since = now
+            tracker._initialized = True
+
+            states = {
+                slot_id: replace(state)
+                for slot_id, state in tracker._states.items()
+            }
+            occupied = sum(
+                state.status.value == "occupied" for state in states.values()
+            )
+            vacant = sum(
+                state.status.value == "vacant" for state in states.values()
+            )
+            self._tracker = tracker
+            self._slot_config = config
+            self._occupancy_snapshot = OccupancySnapshot(
+                slots=states,
+                occupied=occupied,
+                vacant=vacant,
+                total=len(states),
+            )
+            self._snapshot["frame"] = {
+                "width": config.frame_width,
+                "height": config.frame_height,
+            }
+            self._snapshot["slots"] = [
+                {
+                    "slot_id": state.slot_id,
+                    "status": state.status.value,
+                    "confirmed_since": state.confirmed_since,
+                    "last_overlap": state.last_overlap,
+                }
+                for state in states.values()
+            ]
+            self._snapshot["occupied"] = occupied
+            self._snapshot["vacant"] = vacant
+            self._snapshot["total"] = len(states)
 
     def history(self, limit: int = 100) -> list[dict[str, object]]:
         safe_limit = max(0, min(limit, 500))
@@ -399,11 +465,16 @@ class ParkingService:
 
         transitions: list[ParkingEvent] = []
         persisted_transitions: list[dict[str, object]] = []
-        if self._tracker is not None:
-            self._occupancy_snapshot = self._tracker.update(detections, now)
-            for slot_id, old_status, new_status, changed_at in (
-                self._tracker.last_transitions()
-            ):
+        with self._lock:
+            tracker = self._tracker
+            occupancy = None
+            if tracker is not None:
+                occupancy = tracker.update(detections, now)
+                self._occupancy_snapshot = occupancy
+                tracker_transitions = tracker.last_transitions()
+            else:
+                tracker_transitions = []
+            for slot_id, old_status, new_status, changed_at in tracker_transitions:
                 transitions.append(
                     {
                         "slot_id": slot_id,
@@ -424,7 +495,6 @@ class ParkingService:
                     }
                 )
 
-        occupancy = self._occupancy_snapshot
         slots: list[SlotSnapshot] = []
         occupied = vacant = total = 0
         if occupancy is not None:
@@ -462,7 +532,8 @@ class ParkingService:
             "slots": slots,
         }
         with self._lock:
-            self._snapshot = snapshot
+            if self._tracker is tracker:
+                self._snapshot = snapshot
             self._events.extend(transitions)
         event_writer = self._event_writer
         if event_writer is not None and persisted_transitions:

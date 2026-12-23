@@ -1,12 +1,16 @@
 services:
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     ports:
       - "6379:6379"
+    volumes:
+      - redis-data:/data
 
   livekit:
     image: livekit/livekit-server:latest
     command: ["--config", "/etc/livekit.yaml"]
+    restart: unless-stopped
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
     ports:
@@ -18,6 +22,7 @@ services:
 
   ingress:
     image: livekit/ingress:latest
+    restart: unless-stopped
     environment:
       INGRESS_CONFIG_FILE: /etc/ingress.yaml
     volumes:
@@ -26,14 +31,17 @@ services:
       - "1935:1935"
       - "8080:8080"
     depends_on:
-      - redis
       - livekit
+      - redis
 
   mediamtx:
     image: bluenviron/mediamtx:latest
+    restart: unless-stopped
     ports:
       - "8554:8554"
     environment:
       MTX_PATHS_CAM01_SOURCE: ${CAMERA_RTSP_URL}
       MTX_PATHS_CAM01_SOURCEONDEMAND: "false"
-    restart: unless-stopped
+
+volumes:
+  redis-data:

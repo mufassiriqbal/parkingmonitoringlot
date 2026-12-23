@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import ConnectionBadge from "@/components/ConnectionBadge";
 import HistoryTable from "@/components/HistoryTable";
+import SlotEditor from "@/components/SlotEditor";
 import SlotGrid from "@/components/SlotGrid";
 import Totals from "@/components/Totals";
 import VideoPanel from "@/components/VideoPanel";
@@ -10,9 +12,15 @@ import { useLayout } from "@/hooks/useLayout";
 import { useParkingSocket } from "@/hooks/useParkingSocket";
 
 export default function DashboardPage() {
-  const { status, transitions, connected, apiError } = useParkingSocket();
-  const { layout, error: layoutError } = useLayout();
+  const { status, transitions, connected, apiError, refreshStatus } =
+    useParkingSocket();
+  const { layout, error: layoutError, reload: reloadLayout } = useLayout();
   const history = useHistory(transitions);
+  const [editorOpen, setEditorOpen] = useState(false);
+
+  const refreshDashboard = async () => {
+    await Promise.all([reloadLayout(), refreshStatus()]);
+  };
 
   return (
     <main className="dashboard">
@@ -21,7 +29,16 @@ export default function DashboardPage() {
           <p className="eyebrow">Parking monitoring</p>
           <h1>Live dashboard</h1>
         </div>
-        <ConnectionBadge connected={connected} />
+        <div className="dashboard-actions">
+          <button
+            className="button-secondary"
+            type="button"
+            onClick={() => setEditorOpen(true)}
+          >
+            Configure slots
+          </button>
+          <ConnectionBadge connected={connected} />
+        </div>
       </header>
 
       {(apiError || !connected) && (
@@ -46,6 +63,12 @@ export default function DashboardPage() {
           error={history.error}
         />
       </div>
+      {editorOpen && (
+        <SlotEditor
+          onClose={() => setEditorOpen(false)}
+          onSaved={refreshDashboard}
+        />
+      )}
     </main>
   );
 }

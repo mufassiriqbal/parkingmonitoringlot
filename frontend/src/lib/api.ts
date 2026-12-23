@@ -1,4 +1,11 @@
-import type { HistoryEvent, Layout, ParkingHistory, ParkingStatus } from "./types";
+import type {
+  HistoryEvent,
+  Layout,
+  LayoutSavePayload,
+  LayoutSaveResult,
+  ParkingHistory,
+  ParkingStatus,
+} from "./types";
 
 function localUrl(value: string | undefined, variable: string, protocol: string): URL {
   if (!value) {
@@ -155,6 +162,84 @@ export async function fetchLayout(): Promise<Layout> {
     throw new Error("The backend returned an invalid parking layout.");
   }
   return result;
+}
+
+export function fetchSnapshotUrl(): string {
+  const url = new URL("/api/parking/snapshot.jpg", apiUrl());
+  url.searchParams.set("_", String(Date.now()));
+  return url.toString();
+}
+
+export class LayoutValidationError extends Error {
+  readonly errors: string[];
+
+  constructor(errors: string[]) {
+    super(errors.join("\n"));
+    this.name = "LayoutValidationError";
+    this.errors = errors;
+  }
+}
+
+export async function saveLayout(
+  payload: LayoutSavePayload,
+  token: string,
+): Promise<LayoutSaveResult> {
+  let response: Response;
+  try {
+    response = await fetch(new URL("/api/parking/layout", apiUrl()), {
+      method: "PUT",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Token": token,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error("API offline. Check that the backend is running.");
+  }
+
+  if (!response.ok) {
+    let result: unknown = null;
+    try {
+      result = await response.json();
+    } catch {
+      result = null;
+    }
+    if (response.status === 422) {
+      const errors =
+        isRecord(result) && Array.isArray(result.detail)
+          ? result.detail.filter((item): item is string => typeof item === "string")
+          : isRecord(result) && Array.isArray(result.errors)
+            ? result.errors.filter((item): item is string => typeof item === "string")
+            : ["The layout is invalid."];
+      throw new LayoutValidationError(errors);
+    }
+    if (response.status === 401) {
+      throw new Error("Admin token is missing or incorrect.");
+    }
+    throw new Error(`Layout save failed (${response.status}).`);
+  }
+
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("The backend returned an invalid layout save response.");
+  }
+  if (
+    !isRecord(result) ||
+    typeof result.version !== "number" ||
+    typeof result.slots !== "number" ||
+    typeof result.db_saved !== "boolean"
+  ) {
+    throw new Error("The backend returned an invalid layout save response.");
+  }
+  return {
+    version: result.version,
+    slots: result.slots,
+    db_saved: result.db_saved,
+  };
 }
 
 export function getParkingSocketUrl(): string {

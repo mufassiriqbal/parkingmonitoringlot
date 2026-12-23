@@ -20,10 +20,10 @@ class Settings(BaseSettings):
     LIVEKIT_RTMP_URL: str = "rtmp://localhost:1935/x"
     LIVEKIT_URL: str = "ws://localhost:7880"
     LIVEKIT_API_KEY: str = "devkey"
-    LIVEKIT_API_SECRET: str = "secret"
+    LIVEKIT_API_SECRET: str
     LIVEKIT_ROOM: str = "cam01"
-    INGRESS_STREAM_KEY: str = ""
     FFMPEG_PATH: str = "ffmpeg"
+    ADMIN_TOKEN: str
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",

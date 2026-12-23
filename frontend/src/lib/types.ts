@@ -38,6 +38,18 @@ export interface Layout {
   slots: LayoutSlot[];
 }
 
+export interface LayoutSavePayload {
+  frame_width: number;
+  frame_height: number;
+  slots: LayoutSlot[];
+}
+
+export interface LayoutSaveResult {
+  version: number;
+  slots: number;
+  db_saved: boolean;
+}
+
 export interface ParkingStatus {
   camera: CameraStatus;
   frame: FrameSize;
