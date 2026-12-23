@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LiveKit camera test</title>
+    <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
+    <style>
+      body { font-family: sans-serif; margin: 2rem; }
+      label { display: block; margin: 1rem 0 0.35rem; }
+      input, textarea, button { box-sizing: border-box; font: inherit; padding: 0.5rem; width: min(100%, 48rem); }
+      textarea { min-height: 5rem; }
+      video { background: #111; display: block; margin-top: 1rem; max-width: 100%; width: 48rem; }
+      #status { white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>LiveKit camera test</h1>
+    <label for="serverUrl">LiveKit server URL</label>
+    <input id="serverUrl" value="ws://localhost:7880" />
+    <label for="token">Viewer token</label>
+    <textarea id="token" autocomplete="off"></textarea>
+    <button id="connect">Connect</button>
+    <p id="status">Disconnected</p>
+    <video id="video" autoplay playsinline controls></video>
+
+    <script>
+      const status = document.getElementById("status");
+      const video = document.getElementById("video");
+      let room = null;
+
+      document.getElementById("connect").addEventListener("click", async () => {
+        try {
+          if (room) {
+            await room.disconnect();
+            room = null;
+          }
+          video.srcObject = null;
+          status.textContent = "Connecting...";
+          if (!window.LivekitClient) {
+            throw new Error("LiveKit client library is unavailable");
+          }
+          const { Room, RoomEvent, Track } = window.LivekitClient;
+          room = new Room();
+          room.on(RoomEvent.ConnectionStateChanged, (state) => {
+            status.textContent = `Connection state: ${state}`;
+          });
+          room.on(RoomEvent.TrackSubscribed, (track) => {
+            if (track.kind === Track.Kind.Video) {
+              track.attach(video);
+            }
+          });
+          room.on(RoomEvent.Disconnected, () => {
+            status.textContent = "Disconnected";
+          });
+          await room.connect(
+            document.getElementById("serverUrl").value.trim(),
+            document.getElementById("token").value.trim(),
+          );
+          status.textContent = "Connected; waiting for video...";
+        } catch (error) {
+          status.textContent = `Error: ${error.message || error}`;
+        }
+      });
+    </script>
+  </body>
+</html>

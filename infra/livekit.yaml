@@ -1,0 +1,10 @@
+port: 7880
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50020
+  node_ip: 127.0.0.1
+keys:
+  devkey: secret
+redis:
+  address: redis:6379

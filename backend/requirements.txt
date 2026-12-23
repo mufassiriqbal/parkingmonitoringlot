@@ -1,0 +1,9 @@
+opencv-python
+numpy
+python-dotenv
+pydantic-settings
+ultralytics
+fastapi
+uvicorn[standard]
+pymongo
+livekit-api
