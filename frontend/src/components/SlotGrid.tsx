@@ -57,16 +57,16 @@ export default function SlotGrid({ slots }: SlotGridProps) {
       {orderedSlots.length === 0 ? (
         <p className="empty-state">Waiting for parking status...</p>
       ) : (
-        <div className="slot-grid">
+        <div className="slot-grid responsive-slot-grid">
           {orderedSlots.map((slot) => (
             <article
               className={`slot-card ${slot.status}`}
               key={slot.slot_id}
               aria-label={`${slot.slot_id}: ${slot.status}`}
             >
-              <span className="slot-id">{slot.slot_id}</span>
+              <span className="slot-id mono-id">{slot.slot_id}</span>
               <span className="slot-status">{slot.status}</span>
-              <span className="slot-duration">
+              <span className="slot-duration mono-value">
                 {elapsedLabel(confirmedTime(slot.confirmed_since), now)}
               </span>
             </article>

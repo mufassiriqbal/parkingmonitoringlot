@@ -3,6 +3,7 @@
 import { useState } from "react";
 import ConnectionBadge from "@/components/ConnectionBadge";
 import HistoryTable from "@/components/HistoryTable";
+import LiveTrend from "@/components/LiveTrend";
 import SlotEditor from "@/components/SlotEditor";
 import SlotGrid from "@/components/SlotGrid";
 import Totals from "@/components/Totals";
@@ -27,7 +28,7 @@ export default function DashboardPage() {
       <header className="dashboard-header">
         <div>
           <p className="eyebrow">Parking monitoring</p>
-          <h1>Live dashboard</h1>
+          <h1>Lot overview</h1>
         </div>
         <div className="dashboard-actions">
           <button
@@ -49,13 +50,18 @@ export default function DashboardPage() {
       )}
 
       <div className="dashboard-grid">
-        <VideoPanel
-          layout={layout}
-          layoutError={layoutError}
-          status={status}
-          detections={status?.detections ?? []}
-        />
-        <Totals status={status} />
+        <div className="dashboard-top">
+          <VideoPanel
+            layout={layout}
+            layoutError={layoutError}
+            status={status}
+            detections={status?.detections ?? []}
+          />
+          <div className="totals-stack">
+            <Totals status={status} />
+            <LiveTrend status={status} />
+          </div>
+        </div>
         <SlotGrid slots={status?.slots ?? []} />
         <HistoryTable
           dbConnected={history.dbConnected}

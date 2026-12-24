@@ -5,6 +5,6 @@ rtc:
   port_range_end: 50020
   node_ip: 127.0.0.1
 keys:
-  devkey: secret
+  devkey: parking-local-dev-secret-key-2026
 redis:
   address: redis:6379

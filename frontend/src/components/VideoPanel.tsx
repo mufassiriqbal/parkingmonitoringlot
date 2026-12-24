@@ -32,7 +32,7 @@ export default function VideoPanel({
           <p className="eyebrow">Live camera</p>
           <h2 id="video-heading">Camera feed</h2>
         </div>
-        <span className="subtle-text">{state}</span>
+        <span className="video-state">{state}</span>
       </div>
       <div
         className="video-frame"
@@ -46,9 +46,9 @@ export default function VideoPanel({
           </p>
         )}
       </div>
-      {layoutError && <p className="error-text">{layoutError}</p>}
+      {layoutError && <p className="error-text video-error">{layoutError}</p>}
       {error && (
-        <p id="video-error" className="error-text" role="alert">
+        <p id="video-error" className="error-text video-error" role="alert">
           {error}
         </p>
       )}
