@@ -3,8 +3,8 @@ rtc:
   tcp_port: 7881
   port_range_start: 50000
   port_range_end: 50020
-  node_ip: 127.0.0.1
+  node_ip: 192.168.100.110
 keys:
-  devkey: secret
+  devkey: parking-local-dev-secret-key-2026
 redis:
-  address: redis:6379
+  address: localhost:6379
