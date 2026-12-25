@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     LIVEKIT_ROOM: str = "cam01"
     FFMPEG_PATH: str = "ffmpeg"
     ADMIN_TOKEN: str
+    CHAT_MODEL: str = "qwen2.5:3b"
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",

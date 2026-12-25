@@ -7,7 +7,7 @@ import ollama
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-MODEL = os.environ.get("CHAT_MODEL", "qwen2.5:1.5b")
+MODEL = os.environ.get("CHAT_MODEL", "qwen2.5:3b")
 SERVER = [sys.executable, "mcp_server/parking_mcp.py"]
 SYSTEM = (
     "You answer questions about a parking lot using the tools. "

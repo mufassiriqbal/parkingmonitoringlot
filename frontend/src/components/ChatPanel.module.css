@@ -1,0 +1,109 @@
+.panel {
+  display: grid;
+  width: min(100%, 58rem);
+  gap: var(--space-4);
+  margin: 0 auto;
+}
+
+.messages {
+  display: grid;
+  max-height: min(58vh, 38rem);
+  min-height: 12rem;
+  align-content: start;
+  gap: var(--space-3);
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.message {
+  max-width: min(88%, 44rem);
+  justify-self: start;
+}
+
+.user {
+  justify-self: end;
+}
+
+.bubble {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface-raised);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.user .bubble {
+  border-color: rgb(194 166 108 / 40%);
+  background: rgb(194 166 108 / 9%);
+}
+
+.tools,
+.thinking {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.thinking {
+  padding-left: var(--space-2);
+}
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.suggestions button {
+  border-color: var(--border);
+  padding: 0.45rem 0.65rem;
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 550;
+  text-align: left;
+}
+
+.suggestions button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+
+.composer textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  max-height: 9rem;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.65rem;
+  background: var(--input-background);
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.composer button {
+  min-width: 5rem;
+}
+
+@media (max-width: 420px) {
+  .composer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .composer button {
+    justify-self: end;
+  }
+}

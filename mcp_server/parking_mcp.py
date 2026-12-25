@@ -19,6 +19,7 @@ REQUEST_TIMEOUT_SECONDS = 5.0
 mcp = FastMCP("parking-monitoring")
 
 
+
 def _get_json(
     path: str,
     params: dict[str, int] | None = None,
