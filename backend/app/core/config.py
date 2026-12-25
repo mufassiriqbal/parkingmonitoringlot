@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     RTSP_URL: str
     CAMERA_ID: str
     MODEL_PATH: str
-    DEVICE: int
+    DEVICE: str
     CONF_THRESHOLD: float
     IMG_SIZE: int
     INFERENCE_EVERY_N_FRAMES: int

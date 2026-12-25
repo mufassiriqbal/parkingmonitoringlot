@@ -12,7 +12,7 @@ from mcp.server.fastmcp import FastMCP
 
 API_URL = os.environ.get(
     "PARKING_API_URL",
-    "http://192.168.100.110:8000",
+    "http://127.0.0.1:8000",
 ).rstrip("/")
 REQUEST_TIMEOUT_SECONDS = 5.0
 
