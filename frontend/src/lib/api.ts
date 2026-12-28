@@ -25,8 +25,13 @@ function localUrl(value: string | undefined, variable: string, protocol: string)
   return url;
 }
 
-function apiUrl(): URL {
-  return localUrl(process.env.NEXT_PUBLIC_API_URL, "NEXT_PUBLIC_API_URL", "http:");
+function apiUrl(path: string): URL | string {
+  const configuredUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (!configuredUrl) return path;
+  return new URL(
+    path,
+    localUrl(configuredUrl, "NEXT_PUBLIC_API_URL", "http:"),
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -112,7 +117,7 @@ function isParkingStatus(value: unknown): value is ParkingStatus {
   );
 }
 
-async function getJson(url: URL): Promise<unknown> {
+async function getJson(url: URL | string): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(url, { cache: "no-store" });
@@ -130,7 +135,7 @@ async function getJson(url: URL): Promise<unknown> {
 }
 
 export async function fetchStatus(): Promise<ParkingStatus> {
-  const url = new URL("/api/parking/status", apiUrl());
+  const url = apiUrl("/api/parking/status");
   const result = await getJson(url);
   if (!isParkingStatus(result)) {
     throw new Error("The backend returned an invalid parking status.");
@@ -139,8 +144,9 @@ export async function fetchStatus(): Promise<ParkingStatus> {
 }
 
 export async function fetchHistory(limit: number): Promise<ParkingHistory> {
-  const url = new URL("/api/parking/history", apiUrl());
-  url.searchParams.set("limit", String(limit));
+  const url = apiUrl(
+    `/api/parking/history?limit=${encodeURIComponent(String(limit))}`,
+  );
   const result = await getJson(url);
   if (
     !isRecord(result) ||
@@ -157,7 +163,7 @@ export async function fetchHistory(limit: number): Promise<ParkingHistory> {
 }
 
 export async function fetchLayout(): Promise<Layout> {
-  const result = await getJson(new URL("/api/parking/layout", apiUrl()));
+  const result = await getJson(apiUrl("/api/parking/layout"));
   if (!isLayout(result)) {
     throw new Error("The backend returned an invalid parking layout.");
   }
@@ -165,9 +171,12 @@ export async function fetchLayout(): Promise<Layout> {
 }
 
 export function fetchSnapshotUrl(): string {
-  const url = new URL("/api/parking/snapshot.jpg", apiUrl());
-  url.searchParams.set("_", String(Date.now()));
-  return url.toString();
+  const url = apiUrl("/api/parking/snapshot.jpg");
+  if (url instanceof URL) {
+    url.searchParams.set("_", String(Date.now()));
+    return url.toString();
+  }
+  return `${url}?_=${Date.now()}`;
 }
 
 export class LayoutValidationError extends Error {
@@ -186,7 +195,7 @@ export async function saveLayout(
 ): Promise<LayoutSaveResult> {
   let response: Response;
   try {
-    response = await fetch(new URL("/api/parking/layout", apiUrl()), {
+    response = await fetch(apiUrl("/api/parking/layout"), {
       method: "PUT",
       cache: "no-store",
       headers: {
@@ -243,7 +252,13 @@ export async function saveLayout(
 }
 
 export function getParkingSocketUrl(): string {
-  const url = apiUrl();
+  const configuredUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (!configuredUrl) {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${protocol}//${window.location.host}/api/ws/parking`;
+  }
+
+  const url = localUrl(configuredUrl, "NEXT_PUBLIC_API_URL", "http:");
   url.protocol = "ws:";
   url.pathname = "/api/ws/parking";
   url.search = "";

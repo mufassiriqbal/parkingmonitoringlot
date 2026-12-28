@@ -52,15 +52,18 @@ export function useLiveKitVideo(videoRef: RefObject<HTMLVideoElement | null>) {
 
       try {
         const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-        if (!apiUrl) throw new Error("NEXT_PUBLIC_API_URL is not configured.");
-        const baseUrl = new URL(apiUrl);
-        if (baseUrl.protocol !== "http:" || baseUrl.hostname !== "localhost") {
-          throw new Error("NEXT_PUBLIC_API_URL must use http://localhost.");
+        let tokenUrl: URL | string = "/api/livekit/token";
+        if (apiUrl) {
+          const baseUrl = new URL(apiUrl);
+          if (baseUrl.protocol !== "http:" || baseUrl.hostname !== "localhost") {
+            throw new Error("NEXT_PUBLIC_API_URL must use http://localhost.");
+          }
+          tokenUrl = new URL("/api/livekit/token", baseUrl);
         }
 
         requestController = new AbortController();
         const response = await fetch(
-          new URL("/api/livekit/token", baseUrl),
+          tokenUrl,
           { cache: "no-store", signal: requestController.signal },
         );
         if (!response.ok) {

@@ -26,7 +26,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://localhost",
+        "http://127.0.0.1",
+        "http://192.168.100.110",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
