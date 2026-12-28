@@ -19,32 +19,36 @@ export default function Totals({ status }: TotalsProps) {
     <section className="panel totals-panel" aria-labelledby="totals-heading">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Current status</p>
-          <h2 id="totals-heading">Lot overview</h2>
+          <p className="eyebrow">Current totals</p>
+          <h2 id="totals-heading">Counts</h2>
         </div>
       </div>
       <div className="totals-grid">
         {values.map((item) => (
           <div className={`total-card ${item.className}`} key={item.label}>
             <span>{item.label}</span>
-            <strong>{item.value}</strong>
+            <strong className="metric-value">{item.value}</strong>
           </div>
         ))}
       </div>
       <dl className="camera-details">
         <div>
           <dt>Camera</dt>
-          <dd className={status?.camera.connected ? "text-good" : "text-bad"}>
+          <dd className={`camera-value ${status?.camera.connected ? "text-good" : "text-bad"}`}>
             {status ? (status.camera.connected ? "Connected" : "Disconnected") : "—"}
           </dd>
         </div>
         <div>
           <dt>Frame age</dt>
-          <dd>{displayNumber(status?.camera.frame_age_ms, " ms")}</dd>
+          <dd className="camera-value mono-value">
+            {displayNumber(status?.camera.frame_age_ms, " ms")}
+          </dd>
         </div>
         <div>
           <dt>Inference</dt>
-          <dd>{displayNumber(status?.inference_ms, " ms")}</dd>
+          <dd className="camera-value mono-value">
+            {displayNumber(status?.inference_ms, " ms")}
+          </dd>
         </div>
       </dl>
     </section>

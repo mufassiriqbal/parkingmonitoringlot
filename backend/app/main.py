@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.chat_routes import router as chat_router
 from app.api.routes import router
 from app.api.video_routes import router as video_router
 from app.services.parking_service import service
@@ -38,3 +39,4 @@ app.add_middleware(
 )
 app.include_router(router)
 app.include_router(video_router)
+app.include_router(chat_router)

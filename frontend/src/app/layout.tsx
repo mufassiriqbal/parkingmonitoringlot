@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
+import TopNav from "@/components/TopNav";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Parking Monitor",
-  description: "Live parking lot monitoring dashboard",
+  title: "Lot overview",
+  description: "Parking monitoring",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <TopNav />
+        {children}
+      </body>
     </html>
   );
 }
