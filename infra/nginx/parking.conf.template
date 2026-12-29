@@ -1,0 +1,18 @@
+# HTTP server: redirect to HTTPS when a certificate is installed.
+server {
+    listen 80 default_server;
+    server_name __DOMAIN__;
+    include /etc/nginx/snippets/parking-locations.conf;
+    if ($host = __DOMAIN__) { return 301 https://$host$request_uri; }
+}
+
+# HTTPS server: serve the dashboard and API through the shared locations.
+server {
+    listen 443 ssl;
+    server_name __DOMAIN__;
+
+    ssl_certificate /etc/letsencrypt/live/__DOMAIN__/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/__DOMAIN__/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    include /etc/nginx/snippets/parking-locations.conf;
+}

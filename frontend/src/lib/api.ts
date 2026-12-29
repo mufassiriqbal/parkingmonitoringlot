@@ -7,31 +7,8 @@ import type {
   ParkingStatus,
 } from "./types";
 
-function localUrl(value: string | undefined, variable: string, protocol: string): URL {
-  if (!value) {
-    throw new Error(`${variable} is not configured.`);
-  }
-
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`${variable} must be a valid localhost URL.`);
-  }
-
-  if (url.protocol !== protocol || url.hostname !== "localhost") {
-    throw new Error(`${variable} must use ${protocol}//localhost.`);
-  }
-  return url;
-}
-
-function apiUrl(path: string): URL | string {
-  const configuredUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (!configuredUrl) return path;
-  return new URL(
-    path,
-    localUrl(configuredUrl, "NEXT_PUBLIC_API_URL", "http:"),
-  );
+export function apiBase(): string {
+  return (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -117,7 +94,7 @@ function isParkingStatus(value: unknown): value is ParkingStatus {
   );
 }
 
-async function getJson(url: URL | string): Promise<unknown> {
+async function getJson(url: string): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(url, { cache: "no-store" });
@@ -135,7 +112,7 @@ async function getJson(url: URL | string): Promise<unknown> {
 }
 
 export async function fetchStatus(): Promise<ParkingStatus> {
-  const url = apiUrl("/api/parking/status");
+  const url = `${apiBase()}/api/parking/status`;
   const result = await getJson(url);
   if (!isParkingStatus(result)) {
     throw new Error("The backend returned an invalid parking status.");
@@ -144,9 +121,7 @@ export async function fetchStatus(): Promise<ParkingStatus> {
 }
 
 export async function fetchHistory(limit: number): Promise<ParkingHistory> {
-  const url = apiUrl(
-    `/api/parking/history?limit=${encodeURIComponent(String(limit))}`,
-  );
+  const url = `${apiBase()}/api/parking/history?limit=${encodeURIComponent(String(limit))}`;
   const result = await getJson(url);
   if (
     !isRecord(result) ||
@@ -163,7 +138,7 @@ export async function fetchHistory(limit: number): Promise<ParkingHistory> {
 }
 
 export async function fetchLayout(): Promise<Layout> {
-  const result = await getJson(apiUrl("/api/parking/layout"));
+  const result = await getJson(`${apiBase()}/api/parking/layout`);
   if (!isLayout(result)) {
     throw new Error("The backend returned an invalid parking layout.");
   }
@@ -171,12 +146,7 @@ export async function fetchLayout(): Promise<Layout> {
 }
 
 export function fetchSnapshotUrl(): string {
-  const url = apiUrl("/api/parking/snapshot.jpg");
-  if (url instanceof URL) {
-    url.searchParams.set("_", String(Date.now()));
-    return url.toString();
-  }
-  return `${url}?_=${Date.now()}`;
+  return `${apiBase()}/api/parking/snapshot.jpg?_=${Date.now()}`;
 }
 
 export class LayoutValidationError extends Error {
@@ -195,7 +165,7 @@ export async function saveLayout(
 ): Promise<LayoutSaveResult> {
   let response: Response;
   try {
-    response = await fetch(apiUrl("/api/parking/layout"), {
+    response = await fetch(`${apiBase()}/api/parking/layout`, {
       method: "PUT",
       cache: "no-store",
       headers: {
@@ -252,24 +222,18 @@ export async function saveLayout(
 }
 
 export function getParkingSocketUrl(): string {
-  const configuredUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (!configuredUrl) {
+  const base = apiBase();
+  if (!base) {
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     return `${protocol}//${window.location.host}/api/ws/parking`;
   }
 
-  const url = localUrl(configuredUrl, "NEXT_PUBLIC_API_URL", "http:");
-  url.protocol = "ws:";
+  const url = new URL(base);
+  if (url.protocol === "https:") url.protocol = "wss:";
+  else if (url.protocol === "http:") url.protocol = "ws:";
   url.pathname = "/api/ws/parking";
   url.search = "";
   url.hash = "";
   return url.toString();
 }
 
-export function getLiveKitUrl(): string {
-  return localUrl(
-    process.env.NEXT_PUBLIC_LIVEKIT_URL,
-    "NEXT_PUBLIC_LIVEKIT_URL",
-    "ws:",
-  ).toString();
-}

@@ -1,56 +1,67 @@
 # Parking Monitoring MCP Server
 
-This read-only MCP server exposes parking status and history from the existing
-backend over stdio. It uses GET requests only.
+This read-only MCP server exposes five parking tools. The in-app assistant and
+the MCP server import the same implementations from `backend/app/chat/tools.py`.
+Those functions use GET requests to the local parking API, defaulting to
+`http://127.0.0.1:8000`, with a five-second timeout.
 
-## Windows setup
+## Jetson setup and startup
 
-From the repository root, create a virtual environment and install the server's
-dependencies:
+Use Python 3.10 from the repository root to install the MCP server dependencies:
 
-```powershell
-py -3.11 -m venv mcp_server\.venv
-mcp_server\.venv\Scripts\python.exe -m pip install -r mcp_server\requirements.txt
+```bash
+python3.10 -m venv mcp_server/.venv
+mcp_server/.venv/bin/pip install -r mcp_server/requirements.txt
 ```
 
-Python 3.10 also works (including on Jetson):
+Put the real `MCP_TOKEN` value only in `backend/.env`; do not commit it or put it
+in a shared document. `MCP_PORT` is optional and defaults to `8100`.
+`PARKING_API_URL` is also optional and defaults to `http://127.0.0.1:8000`.
+The server reads these settings from the process environment or from those
+specific keys in `backend/.env`. It refuses to start if `MCP_TOKEN` is empty.
 
-```powershell
-py -3.10 -m venv mcp_server\.venv
-mcp_server\.venv\Scripts\python.exe -m pip install -r mcp_server\requirements.txt
+Start the backend on port 8000, then start the MCP server from the repository
+root:
+
+```bash
+mcp_server/.venv/bin/python mcp_server/parking_mcp.py
 ```
 
-Set `PARKING_API_URL` if the backend is not at the default
-`http://192.168.100.110:8000`:
+It serves Streamable HTTP on `127.0.0.1:8100/mcp`. Requests require a bearer
+token or the token as the last URL path segment. The server allows at most 30
+requests per minute per client IP. Nginx exposes it at
+`https://DOMAIN/mcp/<MCP_TOKEN>`; run the nginx setup script to install the
+updated snippet.
 
-```powershell
-$env:PARKING_API_URL = "http://192.168.100.110:8000"
-mcp_server\.venv\Scripts\python.exe mcp_server\parking_mcp.py
-```
+## Claude custom connector
 
-The server waits for an MCP client on stdin/stdout. For a quick test with the
-MCP Inspector, run this from the repository root:
+In Claude, open **Settings**, then **Connectors**, then **Add custom connector**.
+Paste `https://DOMAIN/mcp/<MCP_TOKEN>` as the connector URL, replacing the
+placeholder with the token locally. The token is intentionally not shown by the
+setup script.
 
-```powershell
-npx @modelcontextprotocol/inspector mcp_server\.venv\Scripts\python.exe mcp_server\parking_mcp.py
-```
+Anyone with the complete URL can read the parking data. Keep the token secret;
+rotate it in `backend/.env` and restart the MCP server if the URL is shared.
+The MCP tools are read-only and use only parking status and history GET routes.
 
-## Claude Desktop
+## Optional Claude Desktop stdio configuration (Windows)
 
-Add a `parking-monitoring` entry to Claude Desktop's `claude_desktop_config.json`.
-Replace the example root with the absolute path to this repository. Use escaped
-backslashes in JSON paths:
+The same script also supports a local stdio process with `--stdio`. This example
+assumes the repository and `backend/.env` are available on the Windows machine;
+set `PARKING_API_URL` to an API address reachable from that machine. Replace the
+paths with the local repository paths and keep the token only in `backend/.env`:
 
 ```json
 {
   "mcpServers": {
     "parking-monitoring": {
-      "command": "C:\\path\\to\\parking-monitoring\\mcp_server\\.venv\\Scripts\\python.exe",
+      "command": "C:\\path\\to\\parkingmonitoringlot\\mcp_server\\.venv\\Scripts\\python.exe",
       "args": [
-        "C:\\path\\to\\parking-monitoring\\mcp_server\\parking_mcp.py"
+        "C:\\path\\to\\parkingmonitoringlot\\mcp_server\\parking_mcp.py",
+        "--stdio"
       ],
       "env": {
-        "PARKING_API_URL": "http://192.168.100.110:8000"
+        "PARKING_API_URL": "http://127.0.0.1:8000"
       }
     }
   }

@@ -4,6 +4,7 @@ python-dotenv
 pydantic-settings
 ultralytics
 fastapi
+httpx
 uvicorn[standard]
 pymongo
 livekit-api

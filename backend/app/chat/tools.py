@@ -1,17 +1,52 @@
-"""Read-only Ollama tools backed by the in-process parking service."""
+"""Read-only Ollama tools backed by the local parking HTTP API."""
 
 from __future__ import annotations
 
+import inspect
+import os
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable, get_type_hints
 
-from app.services.parking_service import service
+import httpx
+
+
+REQUEST_TIMEOUT_SECONDS = 5.0
+MAX_HISTORY = 500
+
+
+def _api_url() -> str:
+    return os.environ.get("PARKING_API_URL", "http://127.0.0.1:8000").rstrip("/")
+
+
+def _get_json(
+    path: str,
+    params: dict[str, int] | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+    try:
+        response = httpx.get(
+            f"{_api_url()}{path}",
+            params=params,
+            timeout=REQUEST_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        payload: Any = response.json()
+    except httpx.TimeoutException:
+        return None, {"error": "Parking API timed out"}
+    except httpx.HTTPStatusError:
+        return None, {"error": "Parking API request failed"}
+    except httpx.RequestError:
+        return None, {"error": "Parking API is unavailable"}
+    except ValueError:
+        return None, {"error": "Parking API returned invalid data"}
+
+    if not isinstance(payload, dict):
+        return None, {"error": "Parking API returned invalid data"}
+    return payload, None
 
 
 def _local_time(value: object) -> str | None:
     if value is None:
         return None
-
     if isinstance(value, bool):
         raise ValueError("Invalid timestamp")
     if isinstance(value, (int, float)):
@@ -27,20 +62,36 @@ def _local_time(value: object) -> str | None:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
     else:
         raise ValueError("Invalid timestamp")
-
     return timestamp.astimezone().isoformat()
 
 
+def _history_events(
+    limit: int,
+) -> tuple[list[dict[str, Any]] | None, dict[str, str] | None]:
+    safe_limit = max(0, min(limit, MAX_HISTORY))
+    payload, error = _get_json("/api/parking/history", {"limit": safe_limit})
+    if error is not None:
+        return None, error
+    events = payload.get("events") if payload is not None else None
+    if not isinstance(events, list) or not all(isinstance(item, dict) for item in events):
+        return None, {"error": "Parking API returned invalid history"}
+    return events, None
+
+
 def get_parking_status() -> dict[str, Any]:
-    """Return current totals and camera health."""
+    """Get current parking totals and camera health."""
     try:
-        payload = service.snapshot()
-        camera = payload.get("camera")
+        payload, error = _get_json("/api/parking/status")
+        if error is not None:
+            return error
+        camera = payload.get("camera") if payload is not None else None
         if not isinstance(camera, dict):
             return {"error": "Parking data is unavailable"}
         occupied = payload.get("occupied")
         vacant = payload.get("vacant")
         total = payload.get("total")
+        if not all(isinstance(value, (int, float)) for value in (occupied, vacant, total)):
+            return {"error": "Parking data is unavailable"}
         return {
             "occupied": occupied,
             "vacant": vacant,
@@ -56,21 +107,24 @@ def get_parking_status() -> dict[str, Any]:
 
 
 def get_slot(slot_id: str) -> dict[str, Any]:
-    """Return one slot's status and timing information."""
+    """Get one slot's status and timing information."""
     try:
-        payload = service.snapshot()
-        slots = payload.get("slots")
+        payload, error = _get_json("/api/parking/status")
+        if error is not None:
+            return error
+        slots = payload.get("slots") if payload is not None else None
         if not isinstance(slots, list):
             return {"error": "Parking data is unavailable"}
         for slot in slots:
             if isinstance(slot, dict) and slot.get("slot_id") == slot_id:
+                status = slot.get("status")
                 return {
                     "slot_id": slot_id,
-                    "status": slot.get("status"),
+                    "status": status,
                     "confirmed_since": _local_time(slot.get("confirmed_since")),
-                    "last_overlap": slot.get("last_overlap"),
+                    "last_overlap": _local_time(slot.get("last_overlap")),
                     "count": 1,
-                    "summary": f"Slot {slot_id} is {slot.get('status')}.",
+                    "summary": f"Slot {slot_id} is {status}.",
                 }
         return {"error": f"Slot '{slot_id}' does not exist"}
     except Exception:
@@ -78,9 +132,12 @@ def get_slot(slot_id: str) -> dict[str, Any]:
 
 
 def list_occupied_slots() -> dict[str, Any]:
-    """Return IDs of currently occupied slots."""
+    """List IDs of currently occupied slots."""
     try:
-        slots = service.snapshot().get("slots")
+        payload, error = _get_json("/api/parking/status")
+        if error is not None:
+            return error
+        slots = payload.get("slots") if payload is not None else None
         if not isinstance(slots, list):
             return {"error": "Parking data is unavailable"}
         occupied = [
@@ -100,10 +157,14 @@ def list_occupied_slots() -> dict[str, Any]:
         return {"error": "Parking data is unavailable"}
 
 
-def get_history(limit: int = 50) -> dict[str, Any]:
-    """Return recent parking changes with times in local time."""
+def get_history(limit: int = 20) -> dict[str, Any]:
+    """Get recent parking changes with event times in local time."""
     try:
-        events = service.history(max(0, min(limit, 500)))
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            return {"error": "Invalid history limit"}
+        events, error = _history_events(limit)
+        if error is not None:
+            return error
         history = [
             {
                 "slot_id": event.get("slot_id"),
@@ -111,7 +172,7 @@ def get_history(limit: int = 50) -> dict[str, Any]:
                 "new": event.get("new"),
                 "time": _local_time(event.get("at")),
             }
-            for event in events
+            for event in events or []
         ]
         return {
             "events": history,
@@ -125,12 +186,16 @@ def get_history(limit: int = 50) -> dict[str, Any]:
 def get_busiest_hours(days: int = 1) -> dict[str, Any]:
     """Count parking changes by local hour over recent days."""
     try:
+        if isinstance(days, bool) or not isinstance(days, int):
+            return {"error": "Invalid day count"}
         safe_days = max(1, days)
-        events = service.history(500)
+        events, error = _history_events(MAX_HISTORY)
+        if error is not None:
+            return error
         now = datetime.now().astimezone()
         cutoff = now - timedelta(days=safe_days)
         counts = [0] * 24
-        for event in events:
+        for event in events or []:
             local_timestamp = _local_time(event.get("at"))
             if local_timestamp is None:
                 continue
@@ -158,7 +223,6 @@ def get_busiest_hours(days: int = 1) -> dict[str, Any]:
             summary = f"Busiest hours over the last {safe_days} {period}: {busiest}."
         else:
             summary = "No parking changes were recorded in the requested period."
-
         return {
             "days": safe_days,
             "counts_by_hour": counts_by_hour,
@@ -169,59 +233,47 @@ def get_busiest_hours(days: int = 1) -> dict[str, Any]:
         return {"error": "Parking history is unavailable"}
 
 
+_TOOL_FUNCTIONS: tuple[Callable[..., dict[str, Any]], ...] = (
+    get_parking_status,
+    get_slot,
+    list_occupied_slots,
+    get_history,
+    get_busiest_hours,
+)
+_PARAMETER_BOUNDS: dict[tuple[str, str], dict[str, int]] = {
+    ("get_history", "limit"): {"minimum": 0, "maximum": MAX_HISTORY},
+    ("get_busiest_hours", "days"): {"minimum": 1},
+}
+
+
+def _ollama_schema(function: Callable[..., dict[str, Any]]) -> dict[str, Any]:
+    hints = get_type_hints(function)
+    properties: dict[str, dict[str, Any]] = {}
+    required: list[str] = []
+    for parameter in inspect.signature(function).parameters.values():
+        annotation = hints.get(parameter.name, str)
+        json_type = "integer" if annotation is int else "string"
+        property_schema: dict[str, Any] = {"type": json_type}
+        property_schema.update(
+            _PARAMETER_BOUNDS.get((function.__name__, parameter.name), {})
+        )
+        properties[parameter.name] = property_schema
+        if parameter.default is inspect.Parameter.empty:
+            required.append(parameter.name)
+    return {
+        "type": "function",
+        "function": {
+            "name": function.__name__,
+            "description": inspect.getdoc(function) or function.__name__,
+            "parameters": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+            },
+        },
+    }
+
+
 TOOL_SCHEMAS: list[dict[str, Any]] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "get_parking_status",
-            "description": "Get current parking totals and camera health.",
-            "parameters": {"type": "object", "properties": {}, "required": []},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_slot",
-            "description": "Get one slot's status and timing information.",
-            "parameters": {
-                "type": "object",
-                "properties": {"slot_id": {"type": "string"}},
-                "required": ["slot_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "list_occupied_slots",
-            "description": "List IDs of currently occupied slots.",
-            "parameters": {"type": "object", "properties": {}, "required": []},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_history",
-            "description": "Get recent parking changes and their local times.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "limit": {"type": "integer", "minimum": 0, "maximum": 500}
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_busiest_hours",
-            "description": "Count parking changes by local hour over recent days.",
-            "parameters": {
-                "type": "object",
-                "properties": {"days": {"type": "integer", "minimum": 1}},
-                "required": [],
-            },
-        },
-    },
+    _ollama_schema(function) for function in _TOOL_FUNCTIONS
 ]

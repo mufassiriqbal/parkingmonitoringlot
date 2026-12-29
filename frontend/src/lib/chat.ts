@@ -1,3 +1,5 @@
+import { apiBase } from "./api";
+
 export type ParkingChatResult = {
   answer: string;
   tools_used: string[];
@@ -8,31 +10,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function chatUrl(): URL {
-  const configuredUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (!configuredUrl) {
-    throw new Error("NEXT_PUBLIC_API_URL is not configured.");
-  }
-  try {
-    return new URL("/api/chat", configuredUrl);
-  } catch {
-    throw new Error("The configured parking API URL is invalid.");
-  }
-}
-
 export async function askParking(question: string): Promise<ParkingChatResult> {
-  let url: URL;
-  try {
-    url = chatUrl();
-  } catch (error) {
-    throw error instanceof Error
-      ? error
-      : new Error("The configured parking API URL is invalid.");
-  }
-
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetch(`${apiBase()}/api/chat`, {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },

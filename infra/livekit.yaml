@@ -3,7 +3,8 @@ rtc:
   tcp_port: 7881
   port_range_start: 50000
   port_range_end: 50020
-  node_ip: 192.168.100.110
+  # For remote viewers, set node_ip from ${LIVEKIT_PUBLIC_IP}; a LAN IP is only for local use.
+  node_ip: 119.159.172.187
 keys:
   devkey: parking-local-dev-secret-key-2026
 redis:

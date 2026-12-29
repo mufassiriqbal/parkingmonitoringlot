@@ -29,9 +29,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:3000",
+        "https://omnisight.pihof.com",
+        "http://omnisight.pihof.com",
         "http://localhost",
-        "http://127.0.0.1",
-        "http://192.168.100.110",
     ],
     allow_credentials=True,
     allow_methods=["*"],

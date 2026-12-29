@@ -1,9 +1,27 @@
-# nginx reverse proxy
+# Nginx entry point
 
-nginx listens on port 80. `/api/` (including `/api/ws/parking`) goes to FastAPI on `127.0.0.1:8000`; all other paths go to the Next.js dashboard on `127.0.0.1:3000`.
+Nginx serves the Next.js dashboard at `/` (including `/reports` and `/chat`) and forwards `/api/*`, including `/api/ws/parking`, to FastAPI. `/api/chat` uses a 90-second read timeout; other API routes use 3600 seconds. Video is not proxied: LiveKit continues using TCP port 7880 and UDP ports 50000–50020.
 
-Install and activate it from the project root with `sudo ./infra/nginx/setup_nginx.sh`. The script installs nginx if needed, validates the configuration, then reloads and enables the service.
+## LiveKit signaling and access
 
-Check the API with `curl -s http://localhost/api/health`. nginx access requests are recorded in `/var/log/nginx/access.log`.
+`/livekit/` is public at the nginx layer on purpose because LiveKit checks its own access tokens and browser WebSockets cannot answer an HTTP login prompt. The dashboard and API remain behind the nginx login. Forward TCP port 7881 and UDP ports 50000–50020 on the router to the Jetson for media.
 
-A `502 Bad Gateway` means nginx could not reach the service behind that route; check that FastAPI or Next.js is running on its expected port. Video is not proxied: the browser connects directly to LiveKit on port 7880 and UDP ports 50000–50020 because real-time media should avoid nginx's HTTP proxy path.
+Run the idempotent setup script from the project root on the Jetson:
+
+```bash
+sudo bash infra/nginx/setup_nginx.sh [domain]
+```
+
+The domain defaults to `omnisight.pihof.com`. The script uses HTTPS when a certificate already exists at `/etc/letsencrypt/live/<domain>/`; otherwise it configures HTTP only. Forward router ports 80 and 443 to the Jetson for public access.
+
+To add password protection, install the `apache2-utils` package if needed and create the password file:
+
+```bash
+sudo apt-get install -y apache2-utils
+sudo htpasswd -c /etc/nginx/.htpasswd <user>
+sudo bash infra/nginx/setup_nginx.sh [domain]
+```
+
+Renew certificates with `sudo certbot renew`, then reload nginx with `sudo systemctl reload nginx` if the renewal process does not do so automatically.
+
+Read requests and errors with `sudo tail -f /var/log/nginx/access.log` and `sudo tail -f /var/log/nginx/error.log`. A `502 Bad Gateway` usually means the frontend on `127.0.0.1:3000` or backend on `127.0.0.1:8000` is down or unreachable.

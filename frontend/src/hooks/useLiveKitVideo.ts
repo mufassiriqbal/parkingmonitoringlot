@@ -2,6 +2,7 @@
 
 import { Room, RoomEvent, Track } from "livekit-client";
 import { useEffect, useState, type RefObject } from "react";
+import { apiBase } from "../lib/api";
 
 type VideoState = "connecting" | "connected" | "offline";
 
@@ -51,19 +52,9 @@ export function useLiveKitVideo(videoRef: RefObject<HTMLVideoElement | null>) {
       let failureMessage = "Backend unavailable; retrying in 5 seconds.";
 
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-        let tokenUrl: URL | string = "/api/livekit/token";
-        if (apiUrl) {
-          const baseUrl = new URL(apiUrl);
-          if (baseUrl.protocol !== "http:" || baseUrl.hostname !== "localhost") {
-            throw new Error("NEXT_PUBLIC_API_URL must use http://localhost.");
-          }
-          tokenUrl = new URL("/api/livekit/token", baseUrl);
-        }
-
         requestController = new AbortController();
         const response = await fetch(
-          tokenUrl,
+          `${apiBase()}/api/livekit/token?camera_id=cam01`,
           { cache: "no-store", signal: requestController.signal },
         );
         if (!response.ok) {
@@ -73,12 +64,17 @@ export function useLiveKitVideo(videoRef: RefObject<HTMLVideoElement | null>) {
 
         failureMessage = "Backend returned an invalid viewer token response; retrying in 5 seconds.";
         const result: unknown = await response.json();
-        if (!isViewerTokenResponse(result)) throw new Error(failureMessage);
-
-        const liveKitUrl = new URL(result.url);
-        if (liveKitUrl.protocol !== "ws:" || liveKitUrl.hostname !== "localhost") {
-          throw new Error("LiveKit URL must use ws://localhost.");
+        if (
+          typeof result !== "object" ||
+          result === null ||
+          !("url" in result) ||
+          typeof result.url !== "string" ||
+          !result.url.trim()
+        ) {
+          failureMessage = "Video server not configured";
+          throw new Error(failureMessage);
         }
+        if (!isViewerTokenResponse(result)) throw new Error(failureMessage);
 
         failureMessage = "LiveKit connection failed; the viewer token may have expired. Retrying in 5 seconds.";
         const nextRoom = new Room();

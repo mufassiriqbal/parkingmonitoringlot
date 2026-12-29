@@ -19,9 +19,12 @@ class Settings(BaseSettings):
     MONGO_DB: str = "parking"
     LIVEKIT_RTMP_URL: str = "rtmp://localhost:1935/x"
     LIVEKIT_URL: str = "ws://localhost:7880"
+    LIVEKIT_PUBLIC_URL: str = ""
     LIVEKIT_API_KEY: str = "devkey"
     LIVEKIT_API_SECRET: str
     LIVEKIT_ROOM: str = "cam01"
+    MCP_TOKEN: str = ""
+    MCP_PORT: int = 8100
     FFMPEG_PATH: str = "ffmpeg"
     ADMIN_TOKEN: str
     CHAT_MODEL: str = "qwen2.5:3b"
