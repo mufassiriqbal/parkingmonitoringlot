@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     LIVEKIT_RTMP_URL: str = "rtmp://localhost:1935/x"
     LIVEKIT_URL: str = "ws://localhost:7880"
     LIVEKIT_PUBLIC_URL: str = ""
+    LIVEKIT_ICE_SERVERS: str = ""
     LIVEKIT_API_KEY: str = "devkey"
     LIVEKIT_API_SECRET: str
     LIVEKIT_ROOM: str = "cam01"
@@ -28,11 +29,30 @@ class Settings(BaseSettings):
     FFMPEG_PATH: str = "ffmpeg"
     ADMIN_TOKEN: str
     CHAT_MODEL: str = "qwen2.5:3b"
+    API_AUTH_TOKEN: str = ""
+
+    _SECRET_FIELDS = frozenset(
+        {
+            "RTSP_URL",
+            "LIVEKIT_API_SECRET",
+            "LIVEKIT_ICE_SERVERS",
+            "ADMIN_TOKEN",
+            "MCP_TOKEN",
+            "API_AUTH_TOKEN",
+        }
+    )
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",
         env_file_encoding="utf-8",
     )
+
+    def __repr__(self) -> str:
+        fields = ", ".join(
+            f"{name}=<redacted>" if name in self._SECRET_FIELDS else f"{name}={getattr(self, name)!r}"
+            for name in type(self).model_fields
+        )
+        return f"{type(self).__name__}({fields})"
 
 
 @lru_cache(maxsize=1)

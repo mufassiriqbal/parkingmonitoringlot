@@ -16,7 +16,7 @@ export default function DashboardPage() {
   const { status, transitions, connected, apiError, refreshStatus } =
     useParkingSocket();
   const { layout, error: layoutError, reload: reloadLayout } = useLayout();
-  const history = useHistory(transitions);
+  const history = useHistory(transitions, connected);
   const [editorOpen, setEditorOpen] = useState(false);
 
   const refreshDashboard = async () => {
@@ -59,9 +59,9 @@ export default function DashboardPage() {
           />
           <div className="totals-stack">
             <Totals status={status} />
-            <LiveTrend status={status} />
           </div>
         </div>
+        <LiveTrend status={status} />
         <SlotGrid slots={status?.slots ?? []} />
         <HistoryTable
           dbConnected={history.dbConnected}

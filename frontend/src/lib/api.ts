@@ -94,6 +94,42 @@ function isParkingStatus(value: unknown): value is ParkingStatus {
   );
 }
 
+const MAX_HISTORY_LIMIT = 500;
+const LAYOUT_CACHE_KEY = "omnisight_layout_cache_v1";
+let layoutCache: Layout | null = null;
+let layoutRequest: Promise<Layout> | null = null;
+
+function readCachedLayout(): Layout | null {
+  if (layoutCache) return layoutCache;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(LAYOUT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (isLayout(parsed)) {
+      layoutCache = parsed;
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function writeCachedLayout(layout: Layout): void {
+  layoutCache = layout;
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(LAYOUT_CACHE_KEY, JSON.stringify(layout));
+  } catch {}
+}
+
+function invalidateLayoutCache(): void {
+  layoutCache = null;
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(LAYOUT_CACHE_KEY);
+  } catch {}
+}
+
 async function getJson(url: string): Promise<unknown> {
   let response: Response;
   try {
@@ -121,7 +157,10 @@ export async function fetchStatus(): Promise<ParkingStatus> {
 }
 
 export async function fetchHistory(limit: number): Promise<ParkingHistory> {
-  const url = `${apiBase()}/api/parking/history?limit=${encodeURIComponent(String(limit))}`;
+  const safeLimit = Number.isFinite(limit)
+    ? Math.min(MAX_HISTORY_LIMIT, Math.max(0, Math.floor(limit)))
+    : MAX_HISTORY_LIMIT;
+  const url = `${apiBase()}/api/parking/history?limit=${encodeURIComponent(String(safeLimit))}`;
   const result = await getJson(url);
   if (
     !isRecord(result) ||
@@ -138,11 +177,21 @@ export async function fetchHistory(limit: number): Promise<ParkingHistory> {
 }
 
 export async function fetchLayout(): Promise<Layout> {
-  const result = await getJson(`${apiBase()}/api/parking/layout`);
-  if (!isLayout(result)) {
-    throw new Error("The backend returned an invalid parking layout.");
-  }
-  return result;
+  const cached = readCachedLayout();
+  if (cached) return cached;
+  if (layoutRequest) return layoutRequest;
+  layoutRequest = getJson(`${apiBase()}/api/parking/layout`)
+    .then((result) => {
+      if (!isLayout(result)) {
+        throw new Error("The backend returned an invalid parking layout.");
+      }
+      writeCachedLayout(result);
+      return result;
+    })
+    .finally(() => {
+      layoutRequest = null;
+    });
+  return layoutRequest;
 }
 
 export function fetchSnapshotUrl(): string {
@@ -214,6 +263,7 @@ export async function saveLayout(
   ) {
     throw new Error("The backend returned an invalid layout save response.");
   }
+  invalidateLayoutCache();
   return {
     version: result.version,
     slots: result.slots,

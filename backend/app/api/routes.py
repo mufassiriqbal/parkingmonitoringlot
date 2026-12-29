@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.core.config import get_settings
+from app.core.security import verify_api_auth
 from app.database.mongo import MongoStore
 from app.parking.layout_store import save_layout_everywhere, validate_layout
 from app.parking.slots import ParkingSlot, SlotConfig
@@ -186,6 +187,9 @@ async def parking_history(
 
 @router.websocket("/api/ws/parking")
 async def parking_websocket(websocket: WebSocket) -> None:
+    if not verify_api_auth(websocket):
+        await websocket.close(code=4401, reason="Unauthorized")
+        return
     try:
         await websocket.accept()
         known_events = {

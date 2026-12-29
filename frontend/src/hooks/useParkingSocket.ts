@@ -5,6 +5,7 @@ import { fetchStatus, getParkingSocketUrl } from "@/lib/api";
 import type { HistoryEvent, ParkingStatus } from "@/lib/types";
 
 const MAX_TRANSITIONS = 50;
+const DISCONNECTED_STATUS_POLL_MS = 10000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -68,6 +69,7 @@ export function useParkingSocket() {
   const [connected, setConnected] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const statusRef = useRef<ParkingStatus | null>(null);
+  const socketRef = useRef<WebSocket | null>(null);
   const unknownLoggedRef = useRef(false);
 
   const refreshStatus = useCallback(async () => {
@@ -83,7 +85,6 @@ export function useParkingSocket() {
 
   useEffect(() => {
     let stopped = false;
-    let socket: WebSocket | null = null;
     let retryTimer: number | undefined;
     let retryDelay = 1000;
 
@@ -102,7 +103,7 @@ export function useParkingSocket() {
     };
 
     const scheduleReconnect = () => {
-      if (stopped || retryTimer !== undefined) return;
+      if (stopped || retryTimer !== undefined || socketRef.current) return;
       const delay = retryDelay;
       retryDelay = Math.min(retryDelay * 2, 10000);
       retryTimer = window.setTimeout(() => {
@@ -130,43 +131,45 @@ export function useParkingSocket() {
     };
 
     const connect = () => {
-      if (stopped) return;
+      if (stopped || socketRef.current) return;
       let url: string;
       try {
         url = getParkingSocketUrl();
-        socket = new WebSocket(url);
-      } catch {
-        setConnected(false);
-        scheduleReconnect();
-        return;
-      }
+        const currentSocket = new WebSocket(url);
+        socketRef.current = currentSocket;
 
-      const currentSocket = socket;
-      currentSocket.addEventListener("open", () => {
-        if (stopped || socket !== currentSocket) return;
-        retryDelay = 1000;
-        setConnected(true);
-      });
-      currentSocket.addEventListener("message", (event: MessageEvent<unknown>) => {
-        try {
-          handleMessage(JSON.parse(String(event.data)) as unknown);
-        } catch {
-          logUnknown("invalid JSON");
-        }
-      });
-      currentSocket.addEventListener("close", () => {
-        if (socket !== currentSocket) return;
+        currentSocket.addEventListener("open", () => {
+          if (stopped || socketRef.current !== currentSocket) return;
+          retryDelay = 1000;
+          setConnected(true);
+        });
+        currentSocket.addEventListener("message", (event: MessageEvent<unknown>) => {
+          if (socketRef.current !== currentSocket) return;
+          try {
+            handleMessage(JSON.parse(String(event.data)) as unknown);
+          } catch {
+            logUnknown("invalid JSON");
+          }
+        });
+        currentSocket.addEventListener("close", () => {
+          if (socketRef.current === currentSocket) socketRef.current = null;
+          if (stopped || socketRef.current !== null) return;
+          setConnected(false);
+          scheduleReconnect();
+        });
+        currentSocket.addEventListener("error", () => {
+          currentSocket.close();
+        });
+      } catch {
+        socketRef.current = null;
         setConnected(false);
         scheduleReconnect();
-      });
-      currentSocket.addEventListener("error", () => {
-        currentSocket.close();
-      });
+      }
     };
 
     void fetchStatus()
       .then((next) => {
-        if (!statusRef.current) updateStatus(next);
+        if (!stopped && !statusRef.current) updateStatus(next);
       })
       .catch((reason: unknown) => {
         if (!stopped) {
@@ -178,9 +181,19 @@ export function useParkingSocket() {
     return () => {
       stopped = true;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
-      socket?.close();
+      const activeSocket = socketRef.current;
+      socketRef.current = null;
+      activeSocket?.close();
     };
   }, []);
+
+  useEffect(() => {
+    if (connected) return;
+    const timer = window.setInterval(() => {
+      void refreshStatus();
+    }, DISCONNECTED_STATUS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [connected, refreshStatus]);
 
   return { status, transitions, connected, apiError, refreshStatus };
 }

@@ -1,19 +1,32 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { apiBase } from "@/lib/api";
 import { askParking } from "@/lib/chat";
+import {
+  chatTitleFromMessage,
+  createChatThread,
+  deleteChatThread,
+  loadChatThreads,
+  loadThreadMessages,
+  saveThreadMessages,
+  touchChatThread,
+  type ChatThread,
+  type StoredChatMessage,
+} from "./chatStorage";
 
-type ChatMessage = {
-  id: number;
-  role: "user" | "assistant";
-  content: string;
-  toolsUsed?: string[];
-};
+type ChatMessage = StoredChatMessage;
+type ChatMode = "lot+general" | "general";
 
 const SUGGESTED_QUESTIONS = [
   "How many spaces are free?",
   "Which slots are occupied?",
   "What were the busiest hours today?",
+];
+const GENERAL_QUESTIONS = [
+  "Explain how the occupancy detection pipeline works.",
+  "What can I ask you about the parking lot?",
+  "Suggest ways to reduce peak-hour congestion.",
 ];
 const INITIAL_MODEL = process.env.NEXT_PUBLIC_CHAT_MODEL ?? "qwen2.5:3b";
 
@@ -22,44 +35,214 @@ export default function ChatPanel() {
   const [question, setQuestion] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [modelName, setModelName] = useState(INITIAL_MODEL);
+  const [mode, setMode] = useState<ChatMode>("lot+general");
+  const [hydrated, setHydrated] = useState(false);
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<number | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const nextId = useRef(0);
+
+  useEffect(() => {
+    const storedThreads = loadChatThreads();
+    if (storedThreads.length === 0) {
+      const created = createChatThread();
+      setThreads([created]);
+      setActiveThreadId(created.id);
+      setMessages([]);
+    } else {
+      const active = storedThreads[0];
+      const storedMessages = loadThreadMessages(active.id);
+      setThreads(storedThreads);
+      setActiveThreadId(active.id);
+      setMessages(storedMessages);
+      nextId.current = Math.max(0, ...storedMessages.map((item) => item.id)) + 1;
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || activeThreadId === null) return;
+    saveThreadMessages(activeThreadId, messages);
+  }, [hydrated, activeThreadId, messages]);
+
+  const syncNextId = (stored: ChatMessage[]) => {
+    nextId.current = Math.max(0, ...stored.map((item) => item.id)) + 1;
+  };
+
+  const newChat = () => {
+    if (waiting) return;
+    if (activeThreadId !== null) saveThreadMessages(activeThreadId, messages);
+    const created = createChatThread();
+    setThreads((current) => [created, ...current]);
+    setActiveThreadId(created.id);
+    setMessages([]);
+    nextId.current = 1;
+    setDrawerOpen(false);
+  };
+
+  const selectThread = (id: number) => {
+    if (waiting) return;
+    if (id === activeThreadId) {
+      setDrawerOpen(false);
+      return;
+    }
+    if (activeThreadId !== null) saveThreadMessages(activeThreadId, messages);
+    const stored = loadThreadMessages(id);
+    setActiveThreadId(id);
+    setMessages(stored);
+    syncNextId(stored);
+    setDrawerOpen(false);
+  };
+
+  const removeThread = (id: number) => {
+    if (waiting) return;
+    const remaining = deleteChatThread(id);
+    setThreads(remaining);
+    if (id === activeThreadId) {
+      if (remaining.length > 0) {
+        const active = remaining[0];
+        const stored = loadThreadMessages(active.id);
+        setActiveThreadId(active.id);
+        setMessages(stored);
+        syncNextId(stored);
+      } else {
+        const created = createChatThread();
+        setThreads([created]);
+        setActiveThreadId(created.id);
+        setMessages([]);
+        nextId.current = 1;
+      }
+    }
+    setDrawerOpen(false);
+  };
+
+  const streamAnswer = async (value: string, scope: ChatMode, assistantId: number) => {
+    let response: Response;
+    try {
+      response = await fetch(`${apiBase()}/api/chat/stream`, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: value, mode: scope }),
+      });
+    } catch {
+      throw new Error("Could not reach the assistant. Check that the backend is running.");
+    }
+
+    if (response.status === 404) {
+      const result = await askParking(value);
+      setModelName(result.model);
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === assistantId
+            ? { ...item, content: result.answer, toolsUsed: result.tools_used }
+            : item,
+        ),
+      );
+      return;
+    }
+
+    if (!response.ok) {
+      let detail = "The assistant could not answer right now.";
+      try {
+        const body: unknown = await response.json();
+        if (body && typeof body === "object" && typeof (body as { detail?: unknown }).detail === "string") {
+          detail = (body as { detail: string }).detail;
+        }
+      } catch {}
+      throw new Error(detail);
+    }
+
+    if (!response.body) {
+      throw new Error("The assistant returned an empty response.");
+    }
+
+    let answer = "";
+    let toolsUsed: string[] | undefined;
+
+    const consumeLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const parsed: unknown = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== "object") return;
+      const event = parsed as Record<string, unknown>;
+      if (event.type === "delta" && typeof event.content === "string") {
+        answer += event.content;
+        setMessages((current) =>
+          current.map((item) =>
+            item.id === assistantId ? { ...item, content: answer } : item,
+          ),
+        );
+      } else if (event.type === "done") {
+        if (typeof event.answer === "string") answer = event.answer;
+        if (Array.isArray(event.tools_used)) {
+          toolsUsed = event.tools_used.filter(
+            (name): name is string => typeof name === "string",
+          );
+        }
+        if (typeof event.model === "string") setModelName(event.model);
+      } else if (event.type === "error" && typeof event.error === "string") {
+        throw new Error(event.error);
+      }
+    };
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { done, value: chunk } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(chunk, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1) {
+        consumeLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+    }
+    if (buffer.trim()) consumeLine(buffer);
+
+    setMessages((current) =>
+      current.map((item) =>
+        item.id === assistantId ? { ...item, content: answer, toolsUsed } : item,
+      ),
+    );
+  };
 
   const sendQuestion = async (value: string) => {
     const trimmed = value.trim();
-    if (!trimmed || waiting) return;
+    if (!trimmed || waiting || activeThreadId === null) return;
 
+    const threadId = activeThreadId;
+    const isFirstUserMessage = !messages.some((item) => item.role === "user");
+    const assistantId = nextId.current + 1;
+    nextId.current += 2;
     setMessages((current) => [
-      ...current,
-      { id: nextId.current++, role: "user", content: trimmed },
+      ...current.slice(-98),
+      { id: assistantId - 1, role: "user", content: trimmed },
+      { id: assistantId, role: "assistant", content: "" },
     ]);
+    if (isFirstUserMessage) {
+      setThreads(touchChatThread(threadId, chatTitleFromMessage(trimmed)));
+    }
     setQuestion("");
     setWaiting(true);
     try {
-      const result = await askParking(trimmed);
-      setModelName(result.model);
-      setMessages((current) => [
-        ...current,
-        {
-          id: nextId.current++,
-          role: "assistant",
-          content: result.answer,
-          toolsUsed: result.tools_used,
-        },
-      ]);
+      await streamAnswer(trimmed, mode, assistantId);
     } catch (error) {
-      setMessages((current) => [
-        ...current,
-        {
-          id: nextId.current++,
-          role: "assistant",
-          content:
-            error instanceof Error
-              ? error.message
-              : "The parking assistant could not answer right now.",
-          toolsUsed: [],
-        },
-      ]);
+      const content =
+        error instanceof Error
+          ? error.message
+          : "The assistant could not answer right now.";
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === assistantId
+            ? { ...item, content, toolsUsed: [], isError: true }
+            : item,
+        ),
+      );
     } finally {
+      setThreads(touchChatThread(threadId));
       setWaiting(false);
     }
   };
@@ -76,102 +259,215 @@ export default function ChatPanel() {
     }
   };
 
+  const lastMessage = messages[messages.length - 1];
+  const hasError = lastMessage?.role === "assistant" && lastMessage.isError === true;
+  const suggestions = mode === "general" ? GENERAL_QUESTIONS : SUGGESTED_QUESTIONS;
+  const activeThread = threads.find((thread) => thread.id === activeThreadId);
+
   return (
-    <section className="chat-assistant" aria-label="Parking assistant chat">
-      <header className="chat-header">
-        <div className="chat-heading">
-          <p className="chat-eyebrow">Assistant</p>
-          <h1>Ask about the lot</h1>
+    <div className="chat-layout">
+      <aside className={`chat-sidebar${drawerOpen ? " is-open" : ""}`} aria-label="Chat threads">
+        <div className="chat-sidebar-header">
+          <span className="chat-sidebar-title">Chats</span>
+          <button className="chat-new-button" type="button" disabled={waiting} onClick={newChat}>
+            New chat
+          </button>
         </div>
-        <div className="chat-status" aria-live="polite">
-          <span className="chat-model">{modelName}</span>
-          <span
-            className={`chat-status-dot${waiting ? " is-thinking" : messages[messages.length - 1]?.role === "assistant" && messages[messages.length - 1]?.toolsUsed?.length === 0 ? " is-error" : ""}`}
-            aria-hidden="true"
-          />
-          <span className="chat-status-label">
-            {waiting
-              ? "Thinking"
-              : messages[messages.length - 1]?.role === "assistant" &&
-                  messages[messages.length - 1]?.toolsUsed?.length === 0
-                ? "Error"
-                : "Idle"}
-          </span>
-        </div>
-      </header>
-
-      <section className="chat-surface panel" aria-label="Conversation">
-        <div className="chat-conversation" aria-live="polite" aria-relevant="additions">
-          {messages.length === 0 && (
-            <div className="chat-empty-state">
-              <p className="chat-empty-copy">Select a prompt or ask about current and past lot activity.</p>
-              <div className="chat-suggestions" aria-label="Suggested questions">
-                {SUGGESTED_QUESTIONS.map((suggestion) => (
-                  <button
-                    className="chat-suggestion"
-                    key={suggestion}
-                    type="button"
-                    disabled={waiting}
-                    onClick={() => void sendQuestion(suggestion)}
-                  >
-                    {suggestion}
-                  </button>
-                ))}
+        <ul className="chat-thread-list">
+          {threads.map((thread) => (
+            <li className="chat-thread-row" key={thread.id}>
+              <div className={`chat-thread-item${thread.id === activeThreadId ? " is-active" : ""}`}>
+                <button
+                  className="chat-thread-select"
+                  type="button"
+                  disabled={waiting}
+                  aria-current={thread.id === activeThreadId ? "true" : undefined}
+                  onClick={() => selectThread(thread.id)}
+                >
+                  {thread.title}
+                </button>
+                <button
+                  className="chat-thread-delete"
+                  type="button"
+                  disabled={waiting}
+                  aria-label={`Delete chat: ${thread.title}`}
+                  onClick={() => removeThread(thread.id)}
+                >
+                  ×
+                </button>
               </div>
-            </div>
-          )}
-
-          {messages.map((message) => (
-            <article
-              className={`chat-message ${message.role === "user" ? "is-user" : "is-assistant"}${message.role === "assistant" && message.toolsUsed?.length === 0 ? " is-error" : ""}`}
-              key={message.id}
-            >
-              <p className="chat-message-label">{message.role === "user" ? "You" : "Assistant"}</p>
-              <p className="chat-message-body">{message.content}</p>
-              {message.role === "assistant" && message.toolsUsed && message.toolsUsed.length > 0 && (
-                <p className="chat-tools">Tools: {message.toolsUsed.join(", ")}</p>
-              )}
-            </article>
+            </li>
           ))}
-
-          {waiting && (
-            <div className="chat-thinking" role="status" aria-label="Thinking">
-              <span className="chat-thinking-dot" aria-hidden="true" />
-              <span className="chat-thinking-dot" aria-hidden="true" />
-              <span className="chat-thinking-dot" aria-hidden="true" />
-            </div>
-          )}
-          <div className="chat-scroll-anchor" aria-hidden="true" />
-        </div>
-
-        <form className="chat-composer" onSubmit={submit}>
-          <label className="sr-only" htmlFor="parking-question">
-            Ask about the lot
-          </label>
-          <textarea
-            id="parking-question"
-            value={question}
+        </ul>
+      </aside>
+      {drawerOpen && (
+        <button
+          className="chat-drawer-backdrop"
+          type="button"
+          aria-label="Close chat list"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
+      <section className="chat-assistant" aria-label="Assistant chat">
+        <div className="chat-thread-bar">
+          <button
+            className="chat-thread-toggle"
+            type="button"
+            aria-label="Toggle chat list"
+            aria-expanded={drawerOpen}
+            onClick={() => setDrawerOpen((open) => !open)}
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M4 7h16M4 12h16M4 17h16"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+          <span className="chat-thread-current">{activeThread?.title ?? "New chat"}</span>
+          <button
+            className="chat-new-button chat-new-button-compact"
+            type="button"
             disabled={waiting}
-            maxLength={500}
-            onChange={(event) => setQuestion(event.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Ask a question about the lot..."
-            rows={2}
-          />
-          <div className="chat-composer-actions">
-            {question.length > 400 && (
-              <span className="chat-character-count">{question.length}/500</span>
-            )}
-            <button
-              className="chat-send"
-              type="submit"
-              disabled={waiting || question.trim().length === 0}
-            >
-              Send
-            </button>
+            onClick={newChat}
+          >
+            New chat
+          </button>
+        </div>
+        <header className="chat-header">
+          <div className="chat-heading">
+            <p className="chat-eyebrow">Assistant</p>
+            <h2 className="chat-header-title">Ask about the lot</h2>
           </div>
-        </form>
+          <div className="chat-status" aria-live="polite">
+            <span className="chat-model">{modelName}</span>
+            <span
+              className={`chat-status-dot${waiting ? " is-thinking" : hasError ? " is-error" : ""}`}
+              aria-hidden="true"
+            />
+            <span className="chat-status-label">
+              {waiting ? "Thinking" : hasError ? "Error" : "Idle"}
+            </span>
+          </div>
+        </header>
+
+        <section className="chat-surface" aria-label="Conversation">
+          <div className="chat-conversation" aria-live="polite" aria-relevant="additions">
+            {messages.length === 0 && (
+              <div className="chat-empty-state">
+                <div className="chat-welcome">
+                  <span className="chat-welcome-mark" aria-hidden="true" />
+                  <h1 className="chat-welcome-title">Ask about the lot</h1>
+                  <span className="chat-model">{modelName}</span>
+                </div>
+                <p className="chat-empty-copy">
+                  {mode === "general"
+                    ? "Select a prompt or ask anything."
+                    : "Select a prompt or ask about the lot and anything else."}
+                </p>
+                <div className="chat-suggestions" aria-label="Suggested questions">
+                  {suggestions.map((suggestion) => (
+                    <button
+                      className="chat-suggestion"
+                      key={suggestion}
+                      type="button"
+                      disabled={waiting}
+                      onClick={() => void sendQuestion(suggestion)}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {messages.map((message) => (
+              <article
+                className={`chat-message ${message.role === "user" ? "is-user" : "is-assistant"}${message.isError ? " is-error" : ""}`}
+                key={message.id}
+              >
+                <p className="chat-message-label">{message.role === "user" ? "You" : "Assistant"}</p>
+                <p className="chat-message-body">{message.content}</p>
+                {message.role === "assistant" && message.toolsUsed && message.toolsUsed.length > 0 && (
+                  <p className="chat-tools">Tools: {message.toolsUsed.join(", ")}</p>
+                )}
+              </article>
+            ))}
+
+            {waiting && (
+              <div className="chat-thinking" role="status" aria-label="Thinking">
+                <span className="chat-thinking-dot" aria-hidden="true" />
+                <span className="chat-thinking-dot" aria-hidden="true" />
+                <span className="chat-thinking-dot" aria-hidden="true" />
+              </div>
+            )}
+            <div className="chat-scroll-anchor" aria-hidden="true" />
+          </div>
+
+          <form className="chat-composer" onSubmit={submit}>
+            <div className="chat-mode-toggle" role="group" aria-label="Chat scope">
+              <button
+                className={`chat-mode-button${mode === "lot+general" ? " is-selected" : ""}`}
+                type="button"
+                aria-pressed={mode === "lot+general"}
+                disabled={waiting}
+                onClick={() => setMode("lot+general")}
+              >
+                Lot + General
+              </button>
+              <button
+                className={`chat-mode-button${mode === "general" ? " is-selected" : ""}`}
+                type="button"
+                aria-pressed={mode === "general"}
+                disabled={waiting}
+                onClick={() => setMode("general")}
+              >
+                General
+              </button>
+            </div>
+            <label className="sr-only" htmlFor="parking-question">
+              Ask a question
+            </label>
+            <div className="chat-composer-pill">
+              <textarea
+                id="parking-question"
+                value={question}
+                disabled={waiting}
+                maxLength={500}
+                onChange={(event) => setQuestion(event.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={
+                  mode === "general"
+                    ? "Ask anything..."
+                    : "Ask about the lot or anything else..."
+                }
+                rows={1}
+              />
+              {question.length > 400 && (
+                <span className="chat-character-count">{question.length}/500</span>
+              )}
+              <button
+                className="chat-send"
+                type="submit"
+                disabled={waiting || question.trim().length === 0}
+                aria-label="Send"
+              >
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M12 19V5m0 0-6 6m6-6 6 6"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+          </form>
+        </section>
       </section>
-    </section>
+    </div>
   );
 }
