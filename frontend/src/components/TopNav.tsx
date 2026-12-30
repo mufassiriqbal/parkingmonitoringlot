@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { Session } from "next-auth";
+import { signOut } from "next-auth/react";
 
 const links = [
   { href: "/", label: "Overview" },
@@ -9,7 +11,7 @@ const links = [
   { href: "/chat", label: "Chat" },
 ];
 
-export default function TopNav() {
+export default function TopNav({ session }: { session: Session | null }) {
   const pathname = usePathname();
 
   return (
@@ -37,7 +39,39 @@ export default function TopNav() {
             );
           })}
         </div>
-        <span className="nav-balance" aria-hidden="true" />
+        <div className="nav-balance">
+          {session?.user && (
+            <div
+              className="nav-account"
+              style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}
+            >
+              <span className="status-pill">
+                <span>{session.user.email}</span>
+                <span
+                  className="nav-account-role"
+                  style={{
+                    color:
+                      session.user.role === "admin"
+                        ? "var(--warning)"
+                        : "var(--cyan)",
+                    fontFamily: "var(--font-mono)",
+                    fontSize: "0.6875rem",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {session.user.role}
+                </span>
+              </span>
+              <button
+                className="button-secondary"
+                type="button"
+                onClick={() => void signOut({ callbackUrl: "/login" })}
+              >
+                Sign out
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </nav>
   );

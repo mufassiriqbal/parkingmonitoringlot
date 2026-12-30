@@ -5,6 +5,7 @@ import time
 import cv2
 from fastapi import (
     APIRouter,
+    Depends,
     Header,
     HTTPException,
     Query,
@@ -14,6 +15,7 @@ from fastapi import (
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from app.api.auth_guard import require_admin
 from app.core.config import get_settings
 from app.core.security import verify_api_auth
 from app.database.mongo import MongoStore
@@ -102,6 +104,7 @@ async def parking_snapshot_image() -> Response:
 @router.put("/api/parking/layout")
 async def save_parking_layout(
     payload: LayoutRequest,
+    _admin: None = Depends(require_admin),
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
 ) -> dict[str, int | bool]:
     settings = get_settings()
@@ -109,7 +112,7 @@ async def save_parking_layout(
         x_admin_token,
         settings.ADMIN_TOKEN,
     ):
-        raise HTTPException(status_code=401, detail="Invalid admin token.")
+        raise HTTPException(status_code=403, detail="Invalid admin token.")
 
     slots_payload = [
         {"slot_id": slot.slot_id, "points": slot.points}

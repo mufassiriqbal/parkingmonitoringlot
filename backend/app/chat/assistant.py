@@ -13,6 +13,7 @@ from app.chat.tools import (
     TOOL_SCHEMAS,
     get_busiest_hours,
     get_history,
+    get_live_lot_snapshot,
     get_parking_status,
     get_slot,
     list_occupied_slots,
@@ -21,12 +22,15 @@ from app.core.config import get_settings
 
 
 SYSTEM_PROMPT = (
-    "You are the OmniSight assistant. Answer general questions directly, "
-    "accurately, and helpfully. For questions about current or past parking "
-    "lot state, use the provided tools and only state numbers the tools "
-    "return. Keep parking answers long and detailed. Never count or list "
-    "parking items yourself. Quote numbers and lists exactly as the tools "
-    "return them."
+    "You are the OmniSight assistant. Use the current session history for "
+    "general chat continuity. For current or past parking lot state "
+    "questions, prefer fresh live lot state or tool outputs over older "
+    "turns. If slot data is stale or unavailable, state that explicitly. "
+    "Answer general questions directly, accurately, and helpfully. For "
+    "questions about current or past parking lot state, use the provided "
+    "tools and only state numbers the tools return. Keep parking answers "
+    "long and detailed. Never count or list parking items yourself. Quote "
+    "numbers and lists exactly as the tools return them."
 )
 GENERAL_SYSTEM_PROMPT = (
     "You are the OmniSight assistant. Answer the user's question directly, "
@@ -38,6 +42,7 @@ _CONNECTION_ERROR = (
     "'ollama pull <model>'."
 )
 MAX_TOOL_ITERATIONS = 6
+MAX_CONTEXT_CHARS = 12000
 _TOOL_FUNCTIONS = {
     "get_parking_status": get_parking_status,
     "get_slot": get_slot,
@@ -46,6 +51,48 @@ _TOOL_FUNCTIONS = {
     "get_busiest_hours": get_busiest_hours,
 }
 _NUMBER_PATTERN = re.compile(r"(?<![A-Za-z])\d[\d,]*(?:\.\d+)?")
+
+
+def _trim_messages(
+    messages: list[dict[str, Any]],
+    max_chars: int = MAX_CONTEXT_CHARS,
+) -> list[dict[str, Any]]:
+    total = sum(len(str(message.get("content", ""))) for message in messages)
+    if total <= max_chars:
+        return messages
+    trimmed = list(messages)
+    while total > max_chars and len(trimmed) > 1:
+        index = next(
+            (i for i, message in enumerate(trimmed) if message.get("role") != "system"),
+            None,
+        )
+        if index is None:
+            break
+        removed = trimmed.pop(index)
+        total -= len(str(removed.get("content", "")))
+    return trimmed
+
+
+def _build_context_messages(
+    scope: str,
+    messages: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    if scope == "general":
+        system_content = GENERAL_SYSTEM_PROMPT
+    else:
+        system_content = SYSTEM_PROMPT
+        snapshot = get_live_lot_snapshot()
+        if isinstance(snapshot, dict) and "error" not in snapshot:
+            system_content = system_content + "\n\nLive lot snapshot: " + json.dumps(
+                snapshot,
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+        else:
+            system_content = system_content + "\n\nLive lot snapshot: unavailable."
+    result: list[dict[str, Any]] = [{"role": "system", "content": system_content}]
+    result.extend(messages)
+    return _trim_messages(result)
 
 
 def _field(value: Any, name: str, default: Any = None) -> Any:

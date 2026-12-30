@@ -21,6 +21,7 @@ def _secret_values() -> list[str]:
         settings.ADMIN_TOKEN,
         settings.MCP_TOKEN,
         settings.API_AUTH_TOKEN,
+        settings.AUTH_SECRET,
     ]
     return [value for value in values if isinstance(value, str) and len(value) >= 4]
 

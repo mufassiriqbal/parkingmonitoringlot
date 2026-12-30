@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     ADMIN_TOKEN: str
     CHAT_MODEL: str = "qwen2.5:3b"
     API_AUTH_TOKEN: str = ""
+    ADMIN_EMAILS: str = ""
+    AUTH_SECRET: str = ""
 
     _SECRET_FIELDS = frozenset(
         {
@@ -39,6 +41,7 @@ class Settings(BaseSettings):
             "ADMIN_TOKEN",
             "MCP_TOKEN",
             "API_AUTH_TOKEN",
+            "AUTH_SECRET",
         }
     )
 
