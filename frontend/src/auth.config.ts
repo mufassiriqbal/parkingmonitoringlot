@@ -6,7 +6,7 @@ import type {
   JWTEncodeParams,
 } from "next-auth/jwt";
 
-const AUTH_URL = process.env.AUTH_URL;
+import { localAuthPath } from "@/lib/auth-navigation";
 const DEFAULT_MAX_AGE = 30 * 24 * 60 * 60;
 
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -112,21 +112,8 @@ export const authConfig: NextAuthConfig = {
     decode: decodeSessionToken,
   },
   callbacks: {
-    async redirect({ url, baseUrl }) {
-      let allowedOrigin = baseUrl;
-      if (AUTH_URL) {
-        try {
-          allowedOrigin = new URL(AUTH_URL).origin;
-        } catch {}
-      }
-      if (url.startsWith("/")) return url;
-      try {
-        const target = new URL(url);
-        if (target.origin === allowedOrigin || target.origin === baseUrl) {
-          return url;
-        }
-      } catch {}
-      return baseUrl;
+    async redirect({ url }) {
+      return localAuthPath(url);
     },
   },
 };

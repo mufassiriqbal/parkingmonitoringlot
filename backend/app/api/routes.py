@@ -1,12 +1,10 @@
 import asyncio
-import secrets
 import time
 
 import cv2
 from fastapi import (
     APIRouter,
     Depends,
-    Header,
     HTTPException,
     Query,
     WebSocket,
@@ -105,15 +103,8 @@ async def parking_snapshot_image() -> Response:
 async def save_parking_layout(
     payload: LayoutRequest,
     _admin: None = Depends(require_admin),
-    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
 ) -> dict[str, int | bool]:
     settings = get_settings()
-    if not x_admin_token or not secrets.compare_digest(
-        x_admin_token,
-        settings.ADMIN_TOKEN,
-    ):
-        raise HTTPException(status_code=403, detail="Invalid admin token.")
-
     slots_payload = [
         {"slot_id": slot.slot_id, "points": slot.points}
         for slot in payload.slots

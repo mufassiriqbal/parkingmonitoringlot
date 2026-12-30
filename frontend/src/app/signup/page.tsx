@@ -1,73 +1,58 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { signIn } from "@/auth";
+import AuthBrand from "@/components/AuthBrand";
+import AuthForms from "@/components/AuthForms";
+import { localAuthPath } from "@/lib/auth-navigation";
 import AuthPasswordInput from "@/components/AuthPasswordInput";
-import { createUser, validatePassword } from "@/lib/users";
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const ERROR_MESSAGES: Record<string, string> = {
-  name: "Name must be 2 to 80 characters.",
-  email: "Enter a valid email address.",
-  password: "Password must be 10 to 128 characters and not a common password.",
-  mismatch: "Passwords do not match.",
-  consent: "You must agree to continue.",
-  exists: "Could not create the account. Try signing in.",
-  generic: "Could not create the account. Try again later.",
-  database: "Could not sign you in. Check that MongoDB is running and try again.",
-};
+import { createUser, isValidEmail, normalizeEmail, validatePassword } from "@/lib/users";
 
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ next?: string; callbackUrl?: string }>;
 }) {
-  const { error } = await searchParams;
-  const errorMessage = error ? ERROR_MESSAGES[error] : undefined;
+  const { next, callbackUrl } = await searchParams;
+  const destination = localAuthPath(next ?? callbackUrl);
+  const loginHref = destination === "/" ? "/login" : `/login?${new URLSearchParams({ next: destination })}`;
 
   return (
     <main className="auth-page">
-      <section className="auth-card">
-        <p className="eyebrow">OmniSight</p>
-        <h1 className="auth-heading">Create account</h1>
-        {errorMessage && (
-          <p className="auth-error" role="alert">
-            {errorMessage}
-          </p>
-        )}
+      <section className="auth-card" aria-labelledby="auth-title">
+        <AuthBrand />
+        <h1 className="auth-heading" id="auth-title">Create account</h1>
         <p className="auth-note">
-          Create an account with your email and password, or continue with Google.
+          Monitor parking availability and view reports.
         </p>
 
-        <form
-          className="auth-form"
-          action={async (formData: FormData) => {
+        <AuthForms
+          label="Create account"
+          action={async (formData) => {
             "use server";
             const name = String(formData.get("name") ?? "").trim();
-            const email = String(formData.get("email") ?? "").trim();
+            const email = normalizeEmail(String(formData.get("email") ?? ""));
             const password = String(formData.get("password") ?? "");
             const confirmPassword = String(formData.get("confirmPassword") ?? "");
             const phone = String(formData.get("phone") ?? "").trim();
-            const consent = formData.get("consent") === "on";
 
-            if (name.length < 2 || name.length > 80) redirect("/signup?error=name");
-            if (!EMAIL_PATTERN.test(email) || email.length > 254) {
-              redirect("/signup?error=email");
-            }
-            if (validatePassword(password) !== null) redirect("/signup?error=password");
-            if (password !== confirmPassword) redirect("/signup?error=mismatch");
-            if (!consent) redirect("/signup?error=consent");
-            if (phone.length > 30) redirect("/signup?error=generic");
+            if (name.length < 2 || name.length > 80) return "Name must be 2 to 80 characters.";
+            if (!isValidEmail(email)) return "Enter a valid email address.";
+            const passwordError = validatePassword(password);
+            if (passwordError) return passwordError;
+            if (password !== confirmPassword) return "Passwords do not match.";
+            if (formData.get("consent") !== "on") return "You must agree to continue.";
+            if (phone.length > 30) return "Phone must be at most 30 characters.";
 
             const result = await createUser({ name, email, password, phone });
-            if (!result.ok) {
-              redirect(
-                result.error === "Could not create the account. Try signing in."
-                  ? "/signup?error=exists"
-                  : "/signup?error=generic",
-              );
-            }
-            redirect("/login?created=1");
+            if (!result.ok) return result.error;
+            redirect(`/login?${new URLSearchParams({ created: "1", next: destination })}`);
+          }}
+          googleAction={async () => {
+            "use server";
+            const url = await signIn("google", { redirect: false, redirectTo: destination })
+              .catch(() => null);
+            if (!url) return "Could not continue with Google. Try again.";
+            redirect(url);
           }}
         >
           <div className="auth-field">
@@ -80,6 +65,8 @@ export default async function SignupPage({
               name="name"
               type="text"
               autoComplete="name"
+              minLength={2}
+              maxLength={80}
               placeholder="Your name"
               required
             />
@@ -94,6 +81,7 @@ export default async function SignupPage({
               name="email"
               type="email"
               autoComplete="email"
+              maxLength={254}
               autoCapitalize="none"
               placeholder="you@example.com"
               required
@@ -110,6 +98,7 @@ export default async function SignupPage({
               type="tel"
               inputMode="tel"
               autoComplete="tel"
+              maxLength={30}
               placeholder="Optional"
             />
           </div>
@@ -137,28 +126,10 @@ export default async function SignupPage({
             <input name="consent" type="checkbox" required />
             <span>I agree</span>
           </label>
-          <button className="auth-submit" type="submit">
-            Create account
-          </button>
-        </form>
-
-        <div className="auth-divider">
-          <span>or</span>
-        </div>
-
-        <form
-          action={async () => {
-            "use server";
-            await signIn("google", { redirectTo: "/" });
-          }}
-        >
-          <button className="auth-google" type="submit">
-            Continue with Google
-          </button>
-        </form>
+        </AuthForms>
 
         <p className="auth-footer">
-          <Link href="/login">Already have an account? Sign in</Link>
+          Already have an account? <Link href={loginHref}>Sign in</Link>
         </p>
       </section>
     </main>

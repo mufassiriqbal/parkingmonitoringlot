@@ -311,17 +311,29 @@ def _stream_turn(
         raise RuntimeError(_CONNECTION_ERROR) from None
 
 
-def ask_stream(question: str, mode: str = "lot+general") -> Iterator[dict[str, Any]]:
+def ask_stream(
+    question: str,
+    mode: str = "lot+general",
+    messages: list[dict[str, Any]] | None = None,
+) -> Iterator[dict[str, Any]]:
     """Stream answer deltas followed by a final done event."""
     settings = get_settings()
     scope = _normalize_mode(mode)
     model = settings.CHAT_MODEL
 
+    if messages is not None:
+        base_messages = _build_context_messages(scope, messages)
+    else:
+        base_messages = None
+
     if scope == "general":
-        messages: list[Any] = [
-            {"role": "system", "content": GENERAL_SYSTEM_PROMPT},
-            {"role": "user", "content": question},
-        ]
+        if base_messages is not None:
+            messages: list[Any] = base_messages
+        else:
+            messages = [
+                {"role": "system", "content": GENERAL_SYSTEM_PROMPT},
+                {"role": "user", "content": question},
+            ]
         parts: list[str] = []
         try:
             for piece in _stream_turn(messages, settings):
@@ -353,10 +365,13 @@ def ask_stream(question: str, mode: str = "lot+general") -> Iterator[dict[str, A
         }
         return
 
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": question},
-    ]
+    if base_messages is not None:
+        messages = base_messages
+    else:
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": question},
+        ]
     tools_used: list[str] = []
     tool_results: list[dict[str, Any]] = []
 

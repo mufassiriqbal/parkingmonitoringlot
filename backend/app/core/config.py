@@ -27,9 +27,10 @@ class Settings(BaseSettings):
     MCP_TOKEN: str = ""
     MCP_PORT: int = 8100
     FFMPEG_PATH: str = "ffmpeg"
-    ADMIN_TOKEN: str
+    ADMIN_TOKEN: str = ""
     CHAT_MODEL: str = "qwen2.5:3b"
     API_AUTH_TOKEN: str = ""
+    ADMIN_EMAIL: str = ""
     ADMIN_EMAILS: str = ""
     AUTH_SECRET: str = ""
 
@@ -39,6 +40,7 @@ class Settings(BaseSettings):
             "LIVEKIT_API_SECRET",
             "LIVEKIT_ICE_SERVERS",
             "ADMIN_TOKEN",
+            "ADMIN_EMAIL",
             "MCP_TOKEN",
             "API_AUTH_TOKEN",
             "AUTH_SECRET",

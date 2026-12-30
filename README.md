@@ -26,7 +26,10 @@ Create `backend/.env` from the local example, then fill in the required values f
 cp backend/.env.example backend/.env
 ```
 
-The backend requires `RTSP_URL`, `CAMERA_ID`, `MODEL_PATH`, `DEVICE`, `CONF_THRESHOLD`, `IMG_SIZE`, `INFERENCE_EVERY_N_FRAMES`, `ADMIN_TOKEN`, and `LIVEKIT_API_SECRET`. Optional settings include `MONGO_URI`, `MONGO_DB`, `LIVEKIT_URL`, `LIVEKIT_PUBLIC_URL`, `MCP_TOKEN`, and `MCP_PORT`.
+The backend requires `RTSP_URL`, `CAMERA_ID`, `MODEL_PATH`, `DEVICE`, `CONF_THRESHOLD`, `IMG_SIZE`, `INFERENCE_EVERY_N_FRAMES` and `LIVEKIT_API_SECRET`. Optional settings include `MONGO_URI`, `MONGO_DB`, `LIVEKIT_URL`, `LIVEKIT_PUBLIC_URL`, `MCP_TOKEN`, and `MCP_PORT`.
+
+
+Set the same `ADMIN_EMAIL` and `AUTH_SECRET` in `backend/.env` and `frontend/.env.local` to enable slot editing. Choose a verified Google identity or a password account you have verified belongs to the administrator. Restart both services after changing the setting. Slot mutations are unavailable when `ADMIN_EMAIL` is unset.
 
 For remote Claude access, set `MCP_TOKEN` in `backend/.env`. The token protects the MCP endpoint; anyone who has the complete connector URL can read parking data. See the MCP guide for setup and rotation instructions.
 

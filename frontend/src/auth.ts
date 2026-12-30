@@ -1,6 +1,7 @@
-import NextAuth, { CredentialsSignin, type DefaultSession } from "next-auth";
+import NextAuth, { AuthError, CredentialsSignin, type DefaultSession } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import type { JWT } from "next-auth/jwt";
+import { headers } from "next/headers";
+import { NextResponse } from "next/server";
 import { authConfig } from "@/auth.config";
 import {
   getUsersCollection,
@@ -8,7 +9,8 @@ import {
   type UserRole,
   type UserStatus,
 } from "@/lib/mongo";
-import { verifyPassword } from "@/lib/users";
+import { normalizeEmail, verifyPassword } from "@/lib/users";
+import { localAuthPath, secureAuthCookies } from "@/lib/auth-navigation";
 
 declare module "next-auth" {
   interface Session {
@@ -41,8 +43,9 @@ const ADMIN_EMAILS = new Set(
 );
 const ROLE_REFRESH_MS = 15 * 60 * 1000;
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+export const { handlers, auth, signIn, signOut } = NextAuth(async (request) => ({
   ...authConfig,
+  useSecureCookies: secureAuthCookies(request?.headers ?? await headers(), request?.nextUrl.protocol),
   providers: [
     ...authConfig.providers,
     Credentials({
@@ -58,6 +61,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!email || !password) throw new CredentialsSignin();
         const result = await verifyPassword(email, password);
         if (!result.ok) {
+          if (result.reason === "unavailable") throw new AuthError("Sign-in service unavailable");
           if (result.reason === "locked") throw new RateLimitedSignIn();
           throw new CredentialsSignin();
         }
@@ -71,8 +75,33 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ],
   callbacks: {
     ...authConfig.callbacks,
-    async signIn({ user, account }) {
-      const email = (user.email ?? "").trim().toLowerCase();
+    authorized({ auth: session, request }) {
+      const { pathname, search, searchParams } = request.nextUrl;
+      const authPage = pathname === "/login" || pathname === "/signup";
+      const signedIn = Boolean(session?.user?.email);
+      if (authPage && (!signedIn || request.method !== "GET")) return true;
+      if (!authPage && signedIn) return true;
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+
+      const host = request.headers.get("x-forwarded-host")?.split(",")[0].trim()
+        || request.headers.get("host") || request.nextUrl.host;
+      const secure = secureAuthCookies(request.headers, request.nextUrl.protocol);
+      const target = new URL(`${secure ? "https" : "http"}://${host}/`);
+      if (authPage) {
+        const next = localAuthPath(searchParams.get("next") ?? searchParams.get("callbackUrl"));
+        const destination = new URL(next, target);
+        return NextResponse.redirect(
+          /^\/(login|signup)(\/|$)/.test(destination.pathname) ? new URL("/", target) : destination,
+        );
+      }
+      target.pathname = "/login";
+      target.searchParams.set("next", pathname + search);
+      return NextResponse.redirect(target);
+    },
+    async signIn({ user, account, profile }) {
+      const email = normalizeEmail(user.email ?? "");
       if (!email) return false;
       try {
         const users = await getUsersCollection();
@@ -81,17 +110,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           name: user.name ?? null,
           lastLoginAt: now,
         };
-        if (account?.provider !== "credentials") {
-          update.image = user.image ?? null;
+        if (account?.provider === "credentials") {
+          const result = await users.updateOne({ email, status: { $ne: "disabled" } }, { $set: update });
+          return result.matchedCount === 1;
         }
+        if (account?.provider !== "google" || profile?.email_verified !== true) return false;
+        update.image = user.image ?? null;
         const role: UserRole = ADMIN_EMAILS.has(email) ? "admin" : "viewer";
         await users.updateOne(
-          { email },
+          { email, passwordHash: null, status: { $ne: "disabled" } },
           {
             $set: update,
             $setOnInsert: {
               email,
               role,
+              provider: "google",
               status: "active",
               createdAt: now,
             },
@@ -99,12 +132,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           { upsert: true },
         );
         return true;
-      } catch {
-        return false;
+      } catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === 11000) {
+          return false;
+        }
+        console.error("[auth] Account storage unavailable during sign-in.");
+        return "/login?error=unavailable";
       }
     },
     async jwt({ token, user, trigger }) {
-      const email = (user?.email ?? token.email ?? "").trim().toLowerCase();
+      const email = normalizeEmail(user?.email ?? token.email ?? "");
+      if (!email || token.status === "disabled") return null;
       const now = Date.now();
       const needsRefresh =
         Boolean(user) ||
@@ -118,8 +156,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             { email },
             { projection: { role: 1, status: 1 } },
           );
-          token.role = doc?.role === "admin" ? "admin" : "viewer";
-          token.status = doc?.status === "disabled" ? "disabled" : "active";
+          if (!doc || doc.status === "disabled") return null;
+          token.role = doc.role === "admin" ? "admin" : "viewer";
+          token.status = "active";
           token.roleCheckedAt = now;
         } catch {
           if (!token.role) token.role = "viewer";
@@ -133,4 +172,4 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return session;
     },
   },
-});
+}));

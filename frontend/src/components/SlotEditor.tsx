@@ -33,7 +33,6 @@ export default function SlotEditor({ onClose, onSaved }: SlotEditorProps) {
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
   const [currentPoints, setCurrentPoints] = useState<[number, number][]>([]);
   const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
-  const [token, setToken] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -229,10 +228,6 @@ export default function SlotEditor({ onClose, onSaved }: SlotEditorProps) {
     setValidationErrors([]);
     setSaveError(null);
     setSavedMessage(null);
-    if (token.trim() === "") {
-      setSaveError("Enter the admin token to save this layout.");
-      return;
-    }
     if (currentPoints.length > 0) {
       setValidationErrors(["Close the current polygon before saving."]);
       return;
@@ -240,14 +235,11 @@ export default function SlotEditor({ onClose, onSaved }: SlotEditorProps) {
 
     setSaving(true);
     try {
-      const result = await saveLayout(
-        {
-          frame_width: layout.frame.width,
-          frame_height: layout.frame.height,
-          slots,
-        },
-        token,
-      );
+      const result = await saveLayout({
+        frame_width: layout.frame.width,
+        frame_height: layout.frame.height,
+        slots,
+      });
       setSavedMessage(
         result.db_saved
           ? `Saved as version ${result.version}.`
@@ -399,16 +391,6 @@ export default function SlotEditor({ onClose, onSaved }: SlotEditorProps) {
                     Reload snapshot
                   </button>
                 </div>
-                <label className="editor-label" htmlFor="slot-admin-token">
-                  Admin token
-                </label>
-                <input
-                  id="slot-admin-token"
-                  type="password"
-                  autoComplete="off"
-                  value={token}
-                  onChange={(event) => setToken(event.target.value)}
-                />
               </aside>
             </div>
 

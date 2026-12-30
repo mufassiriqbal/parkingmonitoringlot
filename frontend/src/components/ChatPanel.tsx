@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type UIEvent } from "react";
 import { apiBase } from "@/lib/api";
 import { askParking } from "@/lib/chat";
 import {
@@ -14,6 +14,8 @@ import {
   type ChatThread,
   type StoredChatMessage,
 } from "./chatStorage";
+
+import "./chat-layout.css";
 
 type ChatMessage = StoredChatMessage;
 type ChatMode = "lot+general" | "general";
@@ -30,6 +32,13 @@ const GENERAL_QUESTIONS = [
 ];
 const INITIAL_MODEL = process.env.NEXT_PUBLIC_CHAT_MODEL ?? "qwen2.5:3b";
 
+function buildContextMessages(items: ChatMessage[]): Array<{ role: "user" | "assistant"; content: string }> {
+  return items
+    .filter((item) => item.content.trim() !== "" || item.role === "user")
+    .slice(-12)
+    .map((item) => ({ role: item.role, content: item.content }));
+}
+
 export default function ChatPanel() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState("");
@@ -40,7 +49,12 @@ export default function ChatPanel() {
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<number | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [threadFilter, setThreadFilter] = useState("");
+  const [showJump, setShowJump] = useState(false);
   const nextId = useRef(0);
+  const conversationRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const stickToBottomRef = useRef(true);
 
   useEffect(() => {
     const storedThreads = loadChatThreads();
@@ -65,6 +79,47 @@ export default function ChatPanel() {
     saveThreadMessages(activeThreadId, messages);
   }, [hydrated, activeThreadId, messages]);
 
+  const jumpToBottom = () => {
+    stickToBottomRef.current = true;
+    setShowJump(false);
+    const element = conversationRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  };
+
+  useLayoutEffect(() => {
+    jumpToBottom();
+  }, [activeThreadId]);
+
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || CSS.supports("field-sizing", "content")) return;
+    textarea.style.height = "auto";
+    textarea.style.height = textarea.scrollHeight + "px";
+  }, [question]);
+
+  useLayoutEffect(() => {
+    const element = conversationRef.current;
+    if (!element) return;
+    const follow = () => {
+      if (stickToBottomRef.current) element.scrollTop = element.scrollHeight;
+    };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (stickToBottomRef.current) jumpToBottom();
+  }, [messages, waiting]);
+
+  const handleConversationScroll = (event: UIEvent<HTMLDivElement>) => {
+    const element = event.currentTarget;
+    stickToBottomRef.current =
+      element.scrollHeight - element.scrollTop - element.clientHeight < 24;
+    setShowJump(!stickToBottomRef.current);
+  };
+
   const syncNextId = (stored: ChatMessage[]) => {
     nextId.current = Math.max(0, ...stored.map((item) => item.id)) + 1;
   };
@@ -73,6 +128,7 @@ export default function ChatPanel() {
     if (waiting) return;
     if (activeThreadId !== null) saveThreadMessages(activeThreadId, messages);
     const created = createChatThread();
+    setThreadFilter("");
     setThreads((current) => [created, ...current]);
     setActiveThreadId(created.id);
     setMessages([]);
@@ -116,19 +172,26 @@ export default function ChatPanel() {
     setDrawerOpen(false);
   };
 
-  const streamAnswer = async (value: string, scope: ChatMode, assistantId: number) => {
+  const streamAnswer = async (
+    value: string,
+    scope: ChatMode,
+    assistantId: number,
+    threadId: number,
+    contextMessages: Array<{ role: "user" | "assistant"; content: string }>,
+  ) => {
     let response: Response;
     try {
       response = await fetch(`${apiBase()}/api/chat/stream`, {
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: value, mode: scope }),
+        body: JSON.stringify({ question: value, mode: scope, messages: contextMessages, threadId }),
       });
     } catch {
       throw new Error("Could not reach the assistant. Check that the backend is running.");
     }
 
+    if (response.status === 401) window.dispatchEvent(new Event("omnisight:unauthorized"));
     if (response.status === 404) {
       const result = await askParking(value);
       setModelName(result.model);
@@ -217,18 +280,22 @@ export default function ChatPanel() {
     const isFirstUserMessage = !messages.some((item) => item.role === "user");
     const assistantId = nextId.current + 1;
     nextId.current += 2;
-    setMessages((current) => [
-      ...current.slice(-98),
+    const updatedMessages: ChatMessage[] = [
+      ...messages.slice(-98),
       { id: assistantId - 1, role: "user", content: trimmed },
       { id: assistantId, role: "assistant", content: "" },
-    ]);
+    ];
+    const contextMessages = buildContextMessages(updatedMessages);
+    setMessages(updatedMessages);
     if (isFirstUserMessage) {
       setThreads(touchChatThread(threadId, chatTitleFromMessage(trimmed)));
     }
     setQuestion("");
     setWaiting(true);
+    stickToBottomRef.current = true;
+    textareaRef.current?.focus({ preventScroll: true });
     try {
-      await streamAnswer(trimmed, mode, assistantId);
+      await streamAnswer(trimmed, mode, assistantId, threadId, contextMessages);
     } catch (error) {
       const content =
         error instanceof Error
@@ -262,43 +329,58 @@ export default function ChatPanel() {
   const lastMessage = messages[messages.length - 1];
   const hasError = lastMessage?.role === "assistant" && lastMessage.isError === true;
   const suggestions = mode === "general" ? GENERAL_QUESTIONS : SUGGESTED_QUESTIONS;
+  const filter = threadFilter.trim().toLowerCase();
+  const visibleThreads = threads.filter((thread) => thread.title.toLowerCase().includes(filter));
   const activeThread = threads.find((thread) => thread.id === activeThreadId);
 
   return (
     <div className="chat-layout">
       <aside className={`chat-sidebar${drawerOpen ? " is-open" : ""}`} aria-label="Chat threads">
-        <div className="chat-sidebar-header">
-          <span className="chat-sidebar-title">Chats</span>
-          <button className="chat-new-button" type="button" disabled={waiting} onClick={newChat}>
-            New chat
-          </button>
+        <div className="chat-sidebar-scroll">
+          <div className="chat-sidebar-header">
+            <span className="chat-sidebar-title">Chats</span>
+            <button className="chat-new-button" type="button" disabled={waiting} onClick={newChat}>
+              New chat
+            </button>
+          </div>
+          <input
+            className="chat-thread-search"
+            type="search"
+            aria-label="Search chats"
+            placeholder="Search chats"
+            value={threadFilter}
+            onChange={(event) => setThreadFilter(event.target.value)}
+          />
+          {filter && visibleThreads.length === 0 && (
+            <p className="chat-no-results" role="status">No matching chats</p>
+          )}
+          <ul className="chat-thread-list">
+            {visibleThreads.map((thread) => (
+              <li className="chat-thread-row" key={thread.id}>
+                <div className={`chat-thread-item${thread.id === activeThreadId ? " is-active" : ""}`}>
+                  <button
+                    className="chat-thread-select"
+                    type="button"
+                    disabled={waiting}
+                    aria-current={thread.id === activeThreadId ? "true" : undefined}
+                    onClick={() => selectThread(thread.id)}
+                  >
+                    {thread.title}
+                  </button>
+                  <button
+                    className="chat-thread-delete"
+                    type="button"
+                    disabled={waiting}
+                    aria-label={`Delete chat: ${thread.title}`}
+                    onClick={() => removeThread(thread.id)}
+                  >
+                    ×
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
-        <ul className="chat-thread-list">
-          {threads.map((thread) => (
-            <li className="chat-thread-row" key={thread.id}>
-              <div className={`chat-thread-item${thread.id === activeThreadId ? " is-active" : ""}`}>
-                <button
-                  className="chat-thread-select"
-                  type="button"
-                  disabled={waiting}
-                  aria-current={thread.id === activeThreadId ? "true" : undefined}
-                  onClick={() => selectThread(thread.id)}
-                >
-                  {thread.title}
-                </button>
-                <button
-                  className="chat-thread-delete"
-                  type="button"
-                  disabled={waiting}
-                  aria-label={`Delete chat: ${thread.title}`}
-                  onClick={() => removeThread(thread.id)}
-                >
-                  ×
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
       </aside>
       {drawerOpen && (
         <button
@@ -354,7 +436,13 @@ export default function ChatPanel() {
         </header>
 
         <section className="chat-surface" aria-label="Conversation">
-          <div className="chat-conversation" aria-live="polite" aria-relevant="additions">
+          <div
+            ref={conversationRef}
+            onScroll={handleConversationScroll}
+            className="chat-conversation"
+            aria-live="polite"
+            aria-relevant="additions"
+          >
             {messages.length === 0 && (
               <div className="chat-empty-state">
                 <div className="chat-welcome">
@@ -403,10 +491,14 @@ export default function ChatPanel() {
                 <span className="chat-thinking-dot" aria-hidden="true" />
               </div>
             )}
-            <div className="chat-scroll-anchor" aria-hidden="true" />
           </div>
 
           <form className="chat-composer" onSubmit={submit}>
+            {showJump && (
+              <button className="chat-jump" type="button" aria-label="Jump to bottom" onClick={jumpToBottom}>
+                ↓
+              </button>
+            )}
             <div className="chat-mode-toggle" role="group" aria-label="Chat scope">
               <button
                 className={`chat-mode-button${mode === "lot+general" ? " is-selected" : ""}`}
@@ -432,9 +524,10 @@ export default function ChatPanel() {
             </label>
             <div className="chat-composer-pill">
               <textarea
+                ref={textareaRef}
                 id="parking-question"
                 value={question}
-                disabled={waiting}
+                readOnly={waiting}
                 maxLength={500}
                 onChange={(event) => setQuestion(event.target.value)}
                 onKeyDown={handleKeyDown}
@@ -448,6 +541,17 @@ export default function ChatPanel() {
               {question.length > 400 && (
                 <span className="chat-character-count">{question.length}/500</span>
               )}
+              <button
+                type="button"
+                className="chat-mic"
+                aria-label="Voice input (coming soon)"
+                aria-disabled="true"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                  <path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6" />
+                </svg>
+              </button>
               <button
                 className="chat-send"
                 type="submit"

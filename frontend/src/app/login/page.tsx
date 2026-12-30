@@ -1,62 +1,71 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CredentialsSignin } from "next-auth";
+import { AuthError, CredentialsSignin } from "next-auth";
 import { signIn } from "@/auth";
+import AuthBrand from "@/components/AuthBrand";
+import AuthForms from "@/components/AuthForms";
+import { localAuthPath } from "@/lib/auth-navigation";
+import { normalizeEmail } from "@/lib/users";
 import AuthPasswordInput from "@/components/AuthPasswordInput";
 
 const ERROR_MESSAGES: Record<string, string> = {
   invalid: "Invalid email or password.",
   locked: "Too many attempts. Try again in 15 minutes.",
-  database: "Could not sign you in. Check that MongoDB is running and try again.",
+  database: "Could not sign you in. Try again.",
+  unavailable: "Sign-in is temporarily unavailable. Please try again in a moment.",
+  AccessDenied: "Could not sign you in with this account.",
 };
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; created?: string }>;
+  searchParams: Promise<{ error?: string; created?: string; next?: string; callbackUrl?: string }>;
 }) {
-  const { error, created } = await searchParams;
-  const errorMessage = error ? ERROR_MESSAGES[error] : undefined;
+  const { error, created, next, callbackUrl } = await searchParams;
+  const destination = localAuthPath(next ?? callbackUrl);
+  const errorMessage = error && typeof error === "string"
+    ? (Object.hasOwn(ERROR_MESSAGES, error) ? ERROR_MESSAGES[error] : ERROR_MESSAGES.database)
+    : undefined;
+  const signupHref = destination === "/" ? "/signup" : `/signup?${new URLSearchParams({ next: destination })}`;
 
   return (
     <main className="auth-page">
-      <section className="auth-card">
-        <p className="eyebrow">OmniSight</p>
-        <h1 className="auth-heading">Sign in</h1>
-        {created === "1" && (
+      <section className="auth-card" aria-labelledby="auth-title">
+        <AuthBrand />
+        <h1 className="auth-heading" id="auth-title">Sign in</h1>
+        {created === "1" ? (
           <p className="auth-success" role="status">
             Account created. Sign in below.
           </p>
+        ) : (
+          <p className="auth-note">Access your parking dashboard.</p>
         )}
-        {errorMessage && (
-          <p className="auth-error" role="alert">
-            {errorMessage}
-          </p>
-        )}
-
-        <form
-          className="auth-form"
-          action={async (formData: FormData) => {
+        <AuthForms
+          initialError={errorMessage}
+          label="Sign in"
+          action={async (formData) => {
             "use server";
-            const email = String(formData.get("email") ?? "").trim();
+            const email = normalizeEmail(String(formData.get("email") ?? ""));
             const password = String(formData.get("password") ?? "");
             try {
-              await signIn("credentials", {
-                email,
-                password,
-                redirect: false,
-              });
+              const result = await signIn("credentials", { email, password, redirectTo: destination, redirect: false });
+              if (result === "/login?error=unavailable") return ERROR_MESSAGES.unavailable;
+              if (result !== destination) return ERROR_MESSAGES.database;
             } catch (reason: unknown) {
               if (reason instanceof CredentialsSignin) {
-                redirect(
-                  reason.code === "locked"
-                    ? "/login?error=locked"
-                    : "/login?error=invalid",
-                );
+                return ERROR_MESSAGES[reason.code === "locked" ? "locked" : "invalid"];
               }
-              redirect("/login?error=database");
+              if (reason instanceof AuthError) return ERROR_MESSAGES.unavailable;
+              return ERROR_MESSAGES.database;
             }
-            redirect("/");
+            redirect(destination);
+          }}
+          googleAction={async () => {
+            "use server";
+            const url = await signIn("google", { redirect: false, redirectTo: destination })
+              .catch(() => null);
+            if (!url) return ERROR_MESSAGES.database;
+            redirect(url);
           }}
         >
           <div className="auth-field">
@@ -69,6 +78,7 @@ export default async function LoginPage({
               name="email"
               type="email"
               autoComplete="email"
+              maxLength={254}
               autoCapitalize="none"
               placeholder="you@example.com"
               required
@@ -84,28 +94,10 @@ export default async function LoginPage({
               placeholder="Your password"
             />
           </div>
-          <button className="auth-submit" type="submit">
-            Sign in
-          </button>
-        </form>
-
-        <div className="auth-divider">
-          <span>or</span>
-        </div>
-
-        <form
-          action={async () => {
-            "use server";
-            await signIn("google", { redirectTo: "/" });
-          }}
-        >
-          <button className="auth-google" type="submit">
-            Continue with Google
-          </button>
-        </form>
+        </AuthForms>
 
         <p className="auth-footer">
-          <Link href="/signup">New here? Create an account</Link>
+          New to OmniSight? <Link href={signupHref}>Sign up</Link>
         </p>
       </section>
     </main>

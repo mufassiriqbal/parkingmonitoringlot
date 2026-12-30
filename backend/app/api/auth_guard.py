@@ -14,15 +14,26 @@ def _session_token(request: Request) -> str | None:
         value = request.cookies.get(name)
         if value:
             return value
+        chunks: list[str] = []
+        while chunk := request.cookies.get(f"{name}.{len(chunks)}"):
+            chunks.append(chunk)
+        if chunks:
+            return "".join(chunks)
     return None
 
 
-def _session_payload(request: Request) -> dict[str, object]:
+async def require_admin(request: Request) -> None:
     settings = get_settings()
-    if not settings.AUTH_SECRET:
-        raise HTTPException(status_code=401, detail="Authentication required.")
-    token = _session_token(request)
-    if not token:
+    authorization = request.headers.get("authorization")
+    if authorization is not None:
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            raise HTTPException(status_code=401, detail="Authentication required.")
+        token = token.strip()
+    else:
+        token = _session_token(request)
+
+    if not token or not settings.AUTH_SECRET:
         raise HTTPException(status_code=401, detail="Authentication required.")
     try:
         payload = jwt.decode(
@@ -33,11 +44,13 @@ def _session_payload(request: Request) -> dict[str, object]:
         )
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Authentication required.") from None
-    return payload
 
-
-async def require_admin(request: Request) -> None:
-    payload = _session_payload(request)
-    role = payload.get("role")
-    if not isinstance(role, str) or role.strip().lower() != "admin":
+    email = payload.get("email")
+    admin_email = settings.ADMIN_EMAIL.strip().lower()
+    if (
+        payload.get("status") == "disabled"
+        or not admin_email
+        or not isinstance(email, str)
+        or email.strip().lower() != admin_email
+    ):
         raise HTTPException(status_code=403, detail="Admin access required.")

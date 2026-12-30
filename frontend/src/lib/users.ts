@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { headers } from "next/headers";
-import { getUsersCollection, type UserDocument, type UserRole } from "@/lib/mongo";
+import { isSlotAdminEmail } from "@/lib/slot-admin";
+import { getUsersCollection, type UserDocument } from "@/lib/mongo";
 
 const BCRYPT_COST = 12;
 const DUMMY_HASH = "$2b$12$F8eaP76B/gfZdcJ2wtsq/u3GLqDtFUw3fFlGz4Zxeq0MeOM866NkK";
@@ -38,9 +39,19 @@ export function normalizeEmail(s: string): string {
   return s.trim().toLowerCase();
 }
 
+export function isValidEmail(email: string): boolean {
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function isValidPasswordLength(password: string): boolean {
+  return password.length >= 10 && password.length <= 128;
+}
+
 export function validatePassword(p: string): string | null {
   if (p.length < 10) return "Password must be at least 10 characters.";
-  if (p.length > 128) return "Password must be at most 128 characters.";
+  if (!isValidPasswordLength(p) || bcrypt.truncates(p)) {
+    return "Password must fit within 72 bytes.";
+  }
   if (COMMON_PASSWORDS.has(p.toLowerCase())) {
     return "Choose a less common password.";
   }
@@ -56,15 +67,6 @@ export interface CreateUserInput {
 
 export type CreateUserResult = { ok: true } | { ok: false; error: string };
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === 11000
-  );
-}
-
 export async function createUser({
   name,
   email,
@@ -72,23 +74,25 @@ export async function createUser({
   phone,
 }: CreateUserInput): Promise<CreateUserResult> {
   const normalized = normalizeEmail(email);
-  const genericError = "Could not create the account. Try signing in.";
+  const genericError = "Could not create the account. Try signing in or try again later.";
+  if (
+    !isValidEmail(normalized) ||
+    validatePassword(password) ||
+    ADMIN_EMAILS.has(normalized) ||
+    isSlotAdminEmail(normalized)
+  ) {
+    return { ok: false, error: genericError };
+  }
   try {
     const users = await getUsersCollection();
-    const existing = await users.findOne(
-      { email: normalized },
-      { projection: { _id: 1 } },
-    );
-    if (existing) return { ok: false, error: genericError };
     const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
     const now = new Date();
-    const role: UserRole = ADMIN_EMAILS.has(normalized) ? "admin" : "viewer";
     await users.insertOne({
       name: name.trim(),
       email: normalized,
       phone: phone?.trim() || null,
       passwordHash,
-      role,
+      role: "viewer",
       provider: "password",
       status: "active",
       createdAt: now,
@@ -96,15 +100,14 @@ export async function createUser({
       consentAt: now,
     });
     return { ok: true };
-  } catch (error) {
-    if (isDuplicateKeyError(error)) return { ok: false, error: genericError };
-    return { ok: false, error: "Could not create the account. Try again later." };
+  } catch {
+    return { ok: false, error: genericError };
   }
 }
 
 export type VerifyPasswordResult =
   | { ok: true; user: UserDocument }
-  | { ok: false; reason: "invalid" | "locked" };
+  | { ok: false; reason: "invalid" | "locked" | "unavailable" };
 
 async function clientIp(): Promise<string> {
   try {
@@ -138,6 +141,9 @@ export async function verifyPassword(
   password: string,
 ): Promise<VerifyPasswordResult> {
   const normalized = normalizeEmail(email);
+  if (!isValidEmail(normalized) || !isValidPasswordLength(password)) {
+    return { ok: false, reason: "invalid" };
+  }
   const ip = await clientIp();
   const emailKey = `email:${normalized}`;
   const ipKey = `ip:${ip}`;
@@ -155,11 +161,7 @@ export async function verifyPassword(
     const users = await getUsersCollection();
     user = await users.findOne({ email: normalized });
   } catch {
-    await bcrypt.compare(password, DUMMY_HASH);
-    const failedAt = Date.now();
-    recordFailure(emailKey, failedAt);
-    recordFailure(ipKey, failedAt);
-    return { ok: false, reason: "invalid" };
+    return { ok: false, reason: "unavailable" };
   }
 
   const hash = user?.passwordHash;
@@ -167,7 +169,7 @@ export async function verifyPassword(
     password,
     typeof hash === "string" && hash ? hash : DUMMY_HASH,
   );
-  if (!user || !hash || !matches) {
+  if (!user || user.status === "disabled" || !hash || !matches) {
     const failedAt = Date.now();
     recordFailure(emailKey, failedAt);
     recordFailure(ipKey, failedAt);

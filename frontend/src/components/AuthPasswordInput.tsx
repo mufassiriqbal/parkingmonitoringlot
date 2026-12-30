@@ -24,12 +24,15 @@ export default function AuthPasswordInput({
         type={visible ? "text" : "password"}
         autoComplete={autoComplete}
         placeholder={placeholder}
+        minLength={autoComplete === "new-password" ? 10 : undefined}
+        maxLength={128}
         required
       />
       <button
         className="auth-toggle"
         type="button"
-        aria-label={visible ? "Hide password" : "Show password"}
+        aria-controls={name}
+        aria-label={`${visible ? "Hide" : "Show"} ${name === "confirmPassword" ? "confirmation password" : "password"}`}
         onClick={() => setVisible((current) => !current)}
       >
         {visible ? "Hide" : "Show"}

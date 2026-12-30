@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -18,6 +19,7 @@ router = APIRouter()
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     mode: str = Field(default="lot+general")
+    messages: list[dict[str, Any]] | None = None
 
 
 def _validate(payload: ChatRequest) -> None:
@@ -52,7 +54,11 @@ async def chat_stream(request: Request, payload: ChatRequest) -> StreamingRespon
 
     def events():
         try:
-            for event in ask_stream(payload.question, payload.mode):
+            for event in ask_stream(
+                payload.question,
+                payload.mode,
+                payload.messages,
+            ):
                 yield json.dumps(event, ensure_ascii=False) + "\n"
         except Exception:
             fallback = {
