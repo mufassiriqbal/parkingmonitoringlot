@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable
 
 import uvicorn
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import Receive, Scope, Send
 
 
@@ -72,6 +73,11 @@ mcp = FastMCP(
     host="127.0.0.1",
     port=_port_from_env(),
     streamable_http_path="/mcp",
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", "omnisight.pihof.com"],
+        allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
+    ),
 )
 
 
