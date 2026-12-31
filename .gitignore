@@ -10,3 +10,4 @@ frontend/.next/
 *.tsbuildinfo
 
 .auth-epoch*
+docs/*.pdf
