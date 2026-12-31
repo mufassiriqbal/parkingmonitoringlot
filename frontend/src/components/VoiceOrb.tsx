@@ -15,7 +15,7 @@ type Props = {
   stopSpeech?: () => void;
 };
 
-export default function VoiceOrb({ enabled, onQuestion, question, answer, speaking, waiting }: Props) {
+export default function VoiceOrb({ enabled, onQuestion, question, answer, speaking, waiting, stopSpeech }: Props) {
   const [phase, setPhase] = useState<VoiceState>("idle");
   const [level, setLevel] = useState(0);
   const [processing, setProcessing] = useState(false);
@@ -154,13 +154,13 @@ export default function VoiceOrb({ enabled, onQuestion, question, answer, speaki
   const status = error || (!enabled ? "Voice mode off" : state === "listening" ? "Listening..." : state === "thinking" ? "Thinking..." : state === "speaking" ? "Speaking..." : "Listening...");
   return (
     <section className="voice-orb-wrap" aria-label="Voice assistant">
-      <div className={`voice-orb is-${state}`} style={{ "--voice-level": level } as React.CSSProperties} aria-hidden="true">
+      <button type="button" className={`voice-orb is-${state}`} style={{ "--voice-level": level } as React.CSSProperties} aria-label="Stop speaking" disabled={!speaking} onClick={() => stopSpeech?.()}>
         <span className="voice-orb-ring" />
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
           <rect x="9" y="2" width="6" height="12" rx="3" />
           <path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6" />
         </svg>
-      </div>
+      </button>
       {state === "speaking" && <div className="voice-wave" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
       <p className="voice-status" aria-live="polite">{status}</p>
       <div className="voice-text">{question && <p className="voice-question">{question}</p>}{answer && <p className="voice-answer">{answer}</p>}</div>

@@ -1,5 +1,4 @@
 "use client";
-import VoiceButton from "./VoiceButton";
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type UIEvent } from "react";
@@ -17,6 +16,7 @@ import {
   type StoredChatMessage,
 } from "./chatStorage";
 
+import VoiceButton from "./VoiceButton";
 import VoiceOrb from "./VoiceOrb";
 import "./chat-layout.css";
 
@@ -488,7 +488,7 @@ export default function ChatPanel() {
               </button>
               <VoiceButton
                 key={activeThreadId}
-                onTranscript={(text) =>
+                onTranscript={(text: string) =>
                   setQuestion((draft) => [draft.trimEnd(), text].filter(Boolean).join(" ").slice(0, 500))
                 }
               />
