@@ -2640,7 +2640,7 @@ tbody tr:hover {
   width: min(380px, 100%);
   min-width: 0;
   max-height: 5.2em;
-  overflow-y: auto;
+  overflow: hidden;
   color: var(--muted);
   font-size: .75rem;
   line-height: 1.3;
@@ -2649,7 +2649,10 @@ tbody tr:hover {
 .chat-page .voice-text p {
   max-height: 2.6em;
   margin: 0 0 2px;
-  overflow-y: auto;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .chat-page .voice-wave {
   display: flex;
@@ -2679,3 +2682,16 @@ tbody tr:hover {
   .chat-page .voice-orb, .chat-page .voice-orb-ring, .chat-page .voice-wave i { animation: none !important; transition: none !important; }
   .chat-page .voice-orb.is-idle, .chat-page .voice-orb.is-listening { transform: none; }
 }
+
+.chat-voice-mode {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: .75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chat-voice-mode[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }

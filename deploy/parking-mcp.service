@@ -1,0 +1,15 @@
+[Unit]
+Description=Parking MCP server
+After=network-online.target parking-backend.service
+Requires=parking-backend.service
+
+[Service]
+Type=simple
+User=hi
+WorkingDirectory=/home/hi/parkingmonitoringlot
+ExecStart=/usr/bin/python3 mcp_server/parking_mcp.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
