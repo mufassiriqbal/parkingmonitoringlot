@@ -16,7 +16,6 @@ import {
   type StoredChatMessage,
 } from "./chatStorage";
 
-import VoiceButton from "./VoiceButton";
 import VoiceOrb from "./VoiceOrb";
 import "./chat-layout.css";
 
@@ -384,14 +383,14 @@ export default function ChatPanel() {
         />
       )}
       <section className="chat-assistant" aria-label="Assistant chat">
-        <header className="chat-mobile-topbar">
+        <div className="chat-actions" role="group" aria-label="Chat actions">
           <button type="button" className="chat-icon-button" aria-label="Open menu" aria-expanded={drawerOpen} onClick={() => setDrawerOpen((open) => !open)}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
           <button type="button" className="chat-icon-button" aria-label="Open voice agent" onClick={() => setVoiceMode(true)}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M3 12v1M7 8v9M11 5v14M15 8v9M19 12v1" /></svg>
           </button>
-        </header>
+        </div>
         <section className="chat-surface" aria-label="Conversation">
           <div
             ref={conversationRef}
@@ -438,15 +437,6 @@ export default function ChatPanel() {
             )}
           </div>
 
-          <VoiceOrb
-            key={activeThreadId}
-            enabled={voiceMode}
-            onQuestion={(text) => sendQuestion(text, true)}
-            question={messages.at(-2)?.role === "user" ? messages.at(-2)?.content : undefined}
-            answer={lastMessage?.role === "assistant" ? lastMessage.content : undefined}
-            speaking={speaking}
-            waiting={waiting}
-          />
           <div style={{ display: "flex", justifyContent: "center", gap: 12, fontSize: "0.875rem" }}>
             {speaking && !voiceMode && <button type="button" onClick={stopSpeech}>Stop playback</button>}
             {speechError && <span role="status">{speechError}</span>}
@@ -461,6 +451,11 @@ export default function ChatPanel() {
               Ask a question
             </label>
             <div className="chat-composer-pill">
+              <button type="button" className="chat-plus-button" aria-label="Add attachment" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
               <textarea
                 ref={textareaRef}
                 id="parking-question"
@@ -475,23 +470,12 @@ export default function ChatPanel() {
               {question.length > 400 && (
                 <span className="chat-character-count">{question.length}/500</span>
               )}
-              <button
-                type="button"
-                className="chat-voice-mode"
-                aria-pressed={voiceMode}
-                onClick={() => {
-                  setVoiceMode((current) => !current);
-                  if (voiceMode) stopSpeech();
-                }}
-              >
-                {voiceMode ? "Stop" : "Voice mode"}
+              <button type="button" className="chat-voice-launch" aria-label="Open voice agent" onClick={() => setVoiceMode(true)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                  <path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6" />
+                </svg>
               </button>
-              <VoiceButton
-                key={activeThreadId}
-                onTranscript={(text: string) =>
-                  setQuestion((draft) => [draft.trimEnd(), text].filter(Boolean).join(" ").slice(0, 500))
-                }
-              />
               <button
                 className="chat-send"
                 type="submit"
@@ -511,11 +495,6 @@ export default function ChatPanel() {
               </button>
             </div>
           </form>
-          <nav className="chat-bottom-nav" aria-label="Bottom navigation">
-            <Link href="/" aria-label="Overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z" /></svg></Link>
-            <Link href="/chat" aria-label="Chat" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 4h16v13H8l-4 4z" /></svg></Link>
-            <Link href="/reports" aria-label="Reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg></Link>
-          </nav>
         </section>
         {voiceMode && (
           <div className="voice-agent" role="dialog" aria-modal="true" aria-label="Voice agent">

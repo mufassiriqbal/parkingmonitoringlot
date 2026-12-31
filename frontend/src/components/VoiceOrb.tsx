@@ -103,9 +103,10 @@ export default function VoiceOrb({ enabled, onQuestion, question, answer, speaki
         setError("Microphone recording failed.");
       };
       current.start();
-      setPhase("listening");
       const audio = new AudioContext();
       context.current = audio;
+      void audio.resume().catch(() => undefined);
+      setPhase("listening");
       const analyser = audio.createAnalyser();
       analyser.fftSize = 256;
       audio.createMediaStreamSource(mic).connect(analyser);
@@ -135,7 +136,7 @@ export default function VoiceOrb({ enabled, onQuestion, question, answer, speaki
     } catch {
       if (generation.current !== turn) return;
       cancelRecording();
-      setError("Microphone unavailable. Check browser permissions.");
+      setError("Use https to talk.");
     }
   }
 
@@ -143,7 +144,10 @@ export default function VoiceOrb({ enabled, onQuestion, question, answer, speaki
     if (enabled && !waiting && !speaking && !processing && !active.current && !error) {
       void startListening();
     }
-    if (!enabled || ((waiting || speaking) && active.current)) cancelRecording();
+    if (!enabled || ((waiting || speaking) && active.current)) {
+      cancelRecording();
+      setProcessing(false);
+    }
     if (!enabled) { setPhase("idle"); setError(""); }
     return () => { if (!enabled) cancelRecording(); };
   }, [enabled, waiting, speaking, processing, error, phase]);
@@ -153,15 +157,15 @@ export default function VoiceOrb({ enabled, onQuestion, question, answer, speaki
   const state: VoiceState = speaking ? "speaking" : processing || waiting ? "thinking" : enabled ? phase : "idle";
   const status = error || (!enabled ? "Voice mode off" : state === "listening" ? "Listening..." : state === "thinking" ? "Thinking..." : state === "speaking" ? "Speaking..." : "Listening...");
   return (
-    <section className="voice-orb-wrap" aria-label="Voice assistant">
-      <button type="button" className={`voice-orb is-${state}`} style={{ "--voice-level": level } as React.CSSProperties} aria-label="Stop speaking" disabled={!speaking} onClick={() => stopSpeech?.()}>
+    <section className="voice-orb-wrap" aria-label="Voice assistant" style={{ "--voice-level": level } as React.CSSProperties}>
+      <button type="button" className={`voice-orb is-${state}`} aria-label="Stop speaking" disabled={!speaking} onClick={() => stopSpeech?.()}>
         <span className="voice-orb-ring" />
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
           <rect x="9" y="2" width="6" height="12" rx="3" />
           <path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6" />
         </svg>
       </button>
-      {state === "speaking" && <div className="voice-wave" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
+      {(state === "listening" || state === "speaking") && <div className="voice-wave" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
       <p className="voice-status" aria-live="polite">{status}</p>
       <div className="voice-text">{question && <p className="voice-question">{question}</p>}{answer && <p className="voice-answer">{answer}</p>}</div>
     </section>
