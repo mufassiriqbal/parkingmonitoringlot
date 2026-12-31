@@ -1,6 +1,5 @@
 html:root {
   --topbar-height: clamp(52px, 3vw, 58px);
-  --font-command: "Avenir Next", Avenir, "Century Gothic", "Segoe UI", sans-serif;
   --font-command-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
@@ -8,12 +7,14 @@ html:root {
   position: sticky;
   top: 0;
   z-index: 40;
+  box-sizing: border-box;
   height: calc(var(--topbar-height) + var(--safe-top));
+  font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
   border-bottom: 1px solid rgba(148, 163, 184, 0.13);
-  background: rgba(6, 9, 17, 0.84);
+  background: rgba(10, 12, 16, 0.9);
   box-shadow: none;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .nav.nav-command .nav-inner {
@@ -45,16 +46,11 @@ html:root {
   box-shadow: none;
 }
 
-.nav.nav-command .nav-brand,
-.nav.nav-command .nav-link {
-  font-family: var(--font-command);
-  font-variant-numeric: tabular-nums;
-}
-
 .nav.nav-command .nav-brand {
   font-size: clamp(14px, 1vw, 16px);
-  font-weight: 700;
-  letter-spacing: -0.045em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
   line-height: 1;
 }
 
@@ -82,7 +78,7 @@ html:root {
   min-width: 0;
   max-width: none;
   gap: clamp(4px, 1.6vw, 20px);
-  padding: 0;
+  padding: 3px;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -95,26 +91,31 @@ html:root {
 
 .nav.nav-command .nav-link {
   flex: 0 0 auto;
-  padding: 17px 4px 16px;
-  color: #94a3b8;
-  font-size: clamp(11px, 0.85vw, 13px);
-  font-weight: 600;
-  letter-spacing: -0.018em;
-  line-height: 1;
+  border-radius: 999px;
+  padding: 8px 10px;
+  color: #a1a1aa;
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
   white-space: nowrap;
 }
 
-.nav.nav-command .nav-link:hover,
-.nav.nav-command .nav-link.is-active { color: #e2e8f0; }
+.nav.nav-command .nav-link:hover {
+  background: #202228;
+  color: #f4f4f5;
+}
 
-.nav.nav-command .nav-link.is-active::after {
-  right: 4px;
-  bottom: 9px;
-  left: 4px;
-  height: 2px;
-  border-radius: 2px;
-  background: #818cf8;
-  box-shadow: none;
+.nav.nav-command .nav-link.is-active {
+  background: #272933;
+  color: #fafafa;
+}
+
+.nav.nav-command .nav-link.is-active::after { content: none; }
+
+.nav.nav-command :is(a, button):focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 1px;
 }
 
 .nav.nav-command .nav-balance {
@@ -138,7 +139,7 @@ html:root {
   max-width: min(28vw, 280px);
   border: 1px solid rgba(148, 163, 184, 0.14);
   padding: 4px 7px;
-  background: rgba(19, 28, 46, 0.76);
+  background: #17191e;
   box-shadow: none;
 }
 
@@ -188,8 +189,9 @@ html:root {
   min-height: 28px;
   border: 1px solid rgba(148, 163, 184, 0.16);
   padding: 4px 7px;
-  background: rgba(19, 28, 46, 0.72);
+  background: #17191e;
   color: #cbd5e1;
+  font-family: inherit;
   font-size: 10px;
   line-height: 1;
 }
@@ -202,7 +204,8 @@ html:root {
   .nav.nav-command .nav-inner { gap: 5px; }
   .nav.nav-command .nav-identity { gap: 5px; }
   .nav.nav-command .nav-mark { width: 14px; height: 14px; flex-basis: 14px; border-radius: 4px; }
-  .nav.nav-command .nav-links { order: 0; flex: 1 1 auto; gap: 8px; }
+  .nav.nav-command .nav-links { order: 0; flex: 1 1 auto; gap: 2px; }
+  .nav.nav-command .nav-link { padding-inline: 6px; }
   .nav.nav-command .nav-balance { flex: 0 0 auto; }
   .nav.nav-command .nav-account-chip { max-width: none; gap: 4px; padding: 4px 5px; }
   .nav.nav-command .nav-live { font-size: 0; gap: 0; }

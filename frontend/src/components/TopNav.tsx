@@ -1,12 +1,20 @@
 "use client";
 
 import Link from "next/link";
+import { Inter } from "next/font/google";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 import type { Session } from "next-auth";
 import { endSession } from "@/lib/sign-out";
 import "./top-nav.css";
+
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-inter",
+  display: "swap",
+});
 
 const links = [
   { href: "/", label: "Overview" },
@@ -52,7 +60,7 @@ export default function TopNav({ session }: { session: Session | null }) {
   if (pathname === "/login" || pathname === "/signin" || pathname === "/signup") return null;
 
   return (
-    <nav className="nav nav-command" aria-label="Primary navigation" ref={nav}>
+    <nav className={`nav nav-command ${inter.variable}`} aria-label="Primary navigation" ref={nav}>
       <div className="nav-inner">
         <button
           ref={toggle}
