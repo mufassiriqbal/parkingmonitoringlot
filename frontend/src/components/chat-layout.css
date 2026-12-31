@@ -12,7 +12,7 @@ main.chat-page {
   display: flex;
   flex-direction: row;
   width: 100%;
-  height: calc(var(--viewport-height) - var(--topbar-height));
+  height: calc(var(--viewport-height) - var(--topbar-height) - var(--safe-top));
   min-height: 0;
   overflow: hidden;
 }

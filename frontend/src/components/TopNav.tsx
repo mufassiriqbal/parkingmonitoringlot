@@ -20,7 +20,9 @@ export default function TopNav({ session }: { session: Session | null }) {
   const [open, setOpen] = useState(false);
   const nav = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const user = (status === "loading" ? session : data)?.user;
+  const user = status === "authenticated" && data?.user?.email === session?.user?.email
+    ? data.user
+    : null;
 
   useEffect(() => {
     setOpen(false);
@@ -50,7 +52,7 @@ export default function TopNav({ session }: { session: Session | null }) {
   if (pathname === "/login" || pathname === "/signin" || pathname === "/signup") return null;
 
   return (
-    <nav className="nav" aria-label="Primary navigation" ref={nav}>
+    <nav className="nav nav-command" aria-label="Primary navigation" ref={nav}>
       <div className="nav-inner">
         <button
           ref={toggle}
@@ -75,11 +77,11 @@ export default function TopNav({ session }: { session: Session | null }) {
           <Link className="nav-brand" href="/" onClick={() => setOpen(false)}>
             OmniSight
           </Link>
-          <span className="nav-device">Edge · Jetson</span>
+          <span className="nav-device">EDGE · JETSON</span>
         </div>
         <div className="nav-links" id="primary-links" data-open={open}>
           {links.map((link) => {
-            const active = pathname === link.href;
+            const active = pathname === link.href || (link.href === "/chat" && pathname === "/c");
             return (
               <Link
                 aria-current={active ? "page" : undefined}
@@ -96,11 +98,10 @@ export default function TopNav({ session }: { session: Session | null }) {
         {user?.email && (
           <div className="nav-balance">
             <div className="nav-account">
-              <span className="status-pill">
-                <span title={user.email}>{user.email}</span>
-                <span className="nav-account-role" data-role={user.role}>
-                  {user.role}
-                </span>
+              <span className="status-pill nav-account-chip">
+                <span className="nav-live"><span className="nav-live-dot" aria-hidden="true" />Live</span>
+                <span className="nav-email" title={user.email}>{user.email}</span>
+                {user.role === "admin" && <span className="nav-account-role">ADMIN</span>}
               </span>
               <form action={endSession}>
                 <button className="button-secondary" type="submit">
