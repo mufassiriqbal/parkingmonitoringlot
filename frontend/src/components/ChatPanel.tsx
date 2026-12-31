@@ -437,8 +437,19 @@ export default function ChatPanel() {
             )}
           </div>
 
-          {speaking && !voiceMode && <button className="chat-stop-playback" type="button" onClick={stopSpeech}>Stop playback</button>}
-          {speechError && <span className="chat-speech-error" role="status">{speechError}</span>}
+          <VoiceOrb
+            key={activeThreadId}
+            enabled={voiceMode}
+            onQuestion={(text) => sendQuestion(text, true)}
+            question={messages.at(-2)?.role === "user" ? messages.at(-2)?.content : undefined}
+            answer={lastMessage?.role === "assistant" ? lastMessage.content : undefined}
+            speaking={speaking}
+            waiting={waiting}
+          />
+          <div style={{ display: "flex", justifyContent: "center", gap: 12, fontSize: "0.875rem" }}>
+            {speaking && !voiceMode && <button type="button" onClick={stopSpeech}>Stop playback</button>}
+            {speechError && <span role="status">{speechError}</span>}
+          </div>
           <form className="chat-composer" onSubmit={submit}>
             {showJump && (
               <button className="chat-jump" type="button" aria-label="Jump to bottom" onClick={jumpToBottom}>
@@ -463,12 +474,23 @@ export default function ChatPanel() {
               {question.length > 400 && (
                 <span className="chat-character-count">{question.length}/500</span>
               )}
-              <button type="button" className="chat-plus-button" aria-label="Add attachment" title="Attachments coming soon" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              <button
+                type="button"
+                className="chat-voice-mode"
+                aria-pressed={voiceMode}
+                onClick={() => {
+                  setVoiceMode((current) => !current);
+                  if (voiceMode) stopSpeech();
+                }}
+              >
+                {voiceMode ? "Stop" : "Voice mode"}
               </button>
-              <button type="button" className="chat-voice-launch" aria-label="Open voice agent" onClick={() => setVoiceMode(true)}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6" /></svg>
-              </button>
+              <VoiceButton
+                key={activeThreadId}
+                onTranscript={(text) =>
+                  setQuestion((draft) => [draft.trimEnd(), text].filter(Boolean).join(" ").slice(0, 500))
+                }
+              />
               <button
                 className="chat-send"
                 type="submit"
