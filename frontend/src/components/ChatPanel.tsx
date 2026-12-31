@@ -384,6 +384,14 @@ export default function ChatPanel() {
         />
       )}
       <section className="chat-assistant" aria-label="Assistant chat">
+        <header className="chat-mobile-topbar">
+          <button type="button" className="chat-icon-button" aria-label="Open menu" aria-expanded={drawerOpen} onClick={() => setDrawerOpen((open) => !open)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
+          <button type="button" className="chat-icon-button" aria-label="Open voice agent" onClick={() => setVoiceMode(true)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M3 12v1M7 8v9M11 5v14M15 8v9M19 12v1" /></svg>
+          </button>
+        </header>
         <section className="chat-surface" aria-label="Conversation">
           <div
             ref={conversationRef}
@@ -503,6 +511,11 @@ export default function ChatPanel() {
               </button>
             </div>
           </form>
+          <nav className="chat-bottom-nav" aria-label="Bottom navigation">
+            <Link href="/" aria-label="Overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z" /></svg></Link>
+            <Link href="/chat" aria-label="Chat" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 4h16v13H8l-4 4z" /></svg></Link>
+            <Link href="/reports" aria-label="Reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg></Link>
+          </nav>
         </section>
         {voiceMode && (
           <div className="voice-agent" role="dialog" aria-modal="true" aria-label="Voice agent">
