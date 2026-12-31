@@ -175,6 +175,7 @@ export default function ChatPanel() {
   };
 
   const [speaking, setSpeaking] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(false);
   const [speechError, setSpeechError] = useState("");
   const playback = useRef<ReturnType<typeof speakQueue> | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -247,6 +248,7 @@ export default function ChatPanel() {
           });
         }
       }, { mode, messages: contextMessages, threadId, signal: controller.signal });
+      if (voice) await queue.finished().catch(() => undefined);
     } catch (error) {
       stopSpeech();
       const content =
@@ -447,15 +449,15 @@ export default function ChatPanel() {
 
           <VoiceOrb
             key={activeThreadId}
+            enabled={voiceMode}
             onQuestion={(text) => sendQuestion(text, true)}
             question={messages.at(-2)?.role === "user" ? messages.at(-2)?.content : undefined}
             answer={lastMessage?.role === "assistant" ? lastMessage.content : undefined}
             speaking={speaking}
             waiting={waiting}
-            stopSpeech={stopSpeech}
           />
           <div style={{ display: "flex", justifyContent: "center", gap: 12, fontSize: "0.875rem" }}>
-            {speaking && <button type="button" onClick={stopSpeech}>Stop</button>}
+            {speaking && !voiceMode && <button type="button" onClick={stopSpeech}>Stop playback</button>}
             {speechError && <span role="status">{speechError}</span>}
           </div>
           <form className="chat-composer" onSubmit={submit}>
@@ -506,6 +508,17 @@ export default function ChatPanel() {
               {question.length > 400 && (
                 <span className="chat-character-count">{question.length}/500</span>
               )}
+              <button
+                type="button"
+                className="chat-voice-mode"
+                aria-pressed={voiceMode}
+                onClick={() => {
+                  setVoiceMode((current) => !current);
+                  if (voiceMode) stopSpeech();
+                }}
+              >
+                {voiceMode ? "Stop" : "Voice mode"}
+              </button>
               <VoiceButton
                 key={activeThreadId}
                 onTranscript={(text) =>

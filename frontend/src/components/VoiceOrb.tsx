@@ -6,28 +6,29 @@ import { transcribeAudio } from "@/lib/voice";
 type VoiceState = "idle" | "listening" | "thinking" | "speaking";
 
 type Props = {
+  enabled: boolean;
   onQuestion: (text: string) => Promise<void>;
   question?: string;
   answer?: string;
   speaking: boolean;
   waiting: boolean;
-  stopSpeech: () => void;
 };
 
-export default function VoiceOrb({ onQuestion, question, answer, speaking, waiting, stopSpeech }: Props) {
-  const [phase, setState] = useState<VoiceState>("idle");
-  const currentQuestion = useRef(onQuestion);
-  useEffect(() => { currentQuestion.current = onQuestion; }, [onQuestion]);
-  const state = speaking ? "speaking" : phase;
-  const [error, setError] = useState("");
+export default function VoiceOrb({ enabled, onQuestion, question, answer, speaking, waiting }: Props) {
+  const [phase, setPhase] = useState<VoiceState>("idle");
   const [level, setLevel] = useState(0);
+  const [processing, setProcessing] = useState(false);
+  const [error, setError] = useState("");
+  const onQuestionRef = useRef(onQuestion);
+  const generation = useRef(0);
   const recorder = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
-  const chunks = useRef<Blob[]>([]);
-  const recording = useRef(false);
-  const mounted = useRef(true);
+  const context = useRef<AudioContext | null>(null);
   const frame = useRef<number | null>(null);
   const timer = useRef<number | null>(null);
+  const active = useRef(false);
+
+  useEffect(() => { onQuestionRef.current = onQuestion; }, [onQuestion]);
 
   function release() {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -35,125 +36,130 @@ export default function VoiceOrb({ onQuestion, question, answer, speaking, waiti
     frame.current = timer.current = null;
     stream.current?.getTracks().forEach((track) => track.stop());
     stream.current = null;
+    if (context.current) void context.current.close().catch(() => undefined);
+    context.current = null;
+    setLevel(0);
   }
 
-  async function process(blob: Blob) {
-    try {
-      setState("thinking");
-      const text = await transcribeAudio(blob);
-      if (!mounted.current) return;
-      if (!text) throw new Error("No speech detected. Tap to try again.");
-      await currentQuestion.current(text);
-      if (mounted.current) setState("idle");
-    } catch (cause) {
-      if (mounted.current) {
-        setError(cause instanceof Error ? cause.message : "Voice request failed.");
-        setState("idle");
-      }
+  function cancelRecording() {
+    active.current = false;
+    generation.current++;
+    const current = recorder.current;
+    recorder.current = null;
+    if (current) {
+      current.onstop = null;
+      if (current.state !== "inactive") current.stop();
     }
-  }
-
-  function stop() {
-    if (!recording.current) return;
-    recording.current = false;
     release();
-    if (recorder.current?.state === "recording") recorder.current.stop();
   }
 
-  async function start() {
+  async function startListening() {
+    const turn = ++generation.current;
+    active.current = true;
     setError("");
-    stopSpeech();
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setError("Use https to talk.");
-      return;
-    }
-    if (typeof MediaRecorder === "undefined") {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      active.current = false;
       setError("Use https to talk.");
       return;
     }
     try {
       const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mounted.current) {
+      if (!active.current || generation.current !== turn) {
         mic.getTracks().forEach((track) => track.stop());
         return;
       }
       stream.current = mic;
-      const mimeType = ["audio/webm", "audio/ogg", "audio/mp4"].find(MediaRecorder.isTypeSupported);
-      const active = new MediaRecorder(mic, { mimeType });
-      recorder.current = active;
-      chunks.current = [];
-      active.ondataavailable = (event) => { if (event.data.size) chunks.current.push(event.data); };
-      active.onstop = () => {
+      const mimeType = ["audio/webm", "audio/ogg", "audio/mp4"].find((type) =>
+        MediaRecorder.isTypeSupported(type),
+      );
+      const current = new MediaRecorder(mic, { mimeType });
+      recorder.current = current;
+      const chunks: Blob[] = [];
+      current.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      current.onstop = () => {
         release();
-        if (chunks.current.length) void process(new Blob(chunks.current, { type: active.mimeType }));
-        else setState("idle");
+        recorder.current = null;
+        if (generation.current !== turn || !active.current) return;
+        active.current = false;
+        if (!chunks.length) { setProcessing(false); return; }
+        void (async () => {
+          try {
+            const text = await transcribeAudio(new Blob(chunks, { type: current.mimeType }));
+            if (generation.current !== turn) return;
+            if (text) await onQuestionRef.current(text);
+          } catch (cause) {
+            if (generation.current === turn) {
+              setError(cause instanceof Error ? cause.message : "Voice request failed.");
+            }
+          } finally {
+            if (generation.current === turn) setProcessing(false);
+          }
+        })();
       };
-      active.start();
-      recording.current = true;
-      setState("listening");
-      const context = new AudioContext();
-      const analyser = context.createAnalyser();
+      current.onerror = () => {
+        cancelRecording();
+        setProcessing(false);
+        setError("Microphone recording failed.");
+      };
+      current.start();
+      setPhase("listening");
+      const audio = new AudioContext();
+      context.current = audio;
+      const analyser = audio.createAnalyser();
       analyser.fftSize = 256;
-      context.createMediaStreamSource(mic).connect(analyser);
-      const data = new Uint8Array(analyser.fftSize);
-      let lastSound = performance.now();
-      const check = () => {
-        if (!recording.current) { void context.close(); return; }
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (const value of data) sum += (value - 128) ** 2;
-        const rms = Math.sqrt(sum / data.length) / 128;
-        setLevel(Math.min(1, rms * 8));
-        if (rms > 0.025) lastSound = performance.now();
-        if (performance.now() - lastSound >= 6000) { stop(); void context.close(); return; }
-        frame.current = requestAnimationFrame(check);
+      audio.createMediaStreamSource(mic).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      let heardSpeech = false;
+      let lastSpeech = 0;
+      const finishTurn = () => {
+        if (!active.current || generation.current !== turn) return;
+        if (!heardSpeech) { cancelRecording(); setPhase("idle"); return; }
+        setProcessing(true);
+        setPhase("thinking");
+        current.stop();
       };
-      frame.current = requestAnimationFrame(check);
-      timer.current = window.setTimeout(() => { stop(); void context.close(); }, 30_000);
+      const measure = () => {
+        if (!active.current || generation.current !== turn) return;
+        analyser.getByteTimeDomainData(samples);
+        let power = 0;
+        for (const value of samples) power += (value - 128) ** 2;
+        const rms = Math.sqrt(power / samples.length) / 128;
+        setLevel(Math.min(1, rms * 8));
+        if (rms > 0.025) { heardSpeech = true; lastSpeech = performance.now(); }
+        if (heardSpeech && performance.now() - lastSpeech >= 1200) finishTurn();
+        else frame.current = requestAnimationFrame(measure);
+      };
+      frame.current = requestAnimationFrame(measure);
+      timer.current = window.setTimeout(finishTurn, 30_000);
     } catch {
-      release();
+      if (generation.current !== turn) return;
+      cancelRecording();
       setError("Microphone unavailable. Check browser permissions.");
-      setState("idle");
     }
   }
 
-  function toggle() {
-    if (state === "listening") stop();
-    else if (waiting) stopSpeech();
-    else if (state !== "thinking") void start();
-  }
-
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      recording.current = false;
-      const active = recorder.current;
-      if (active) {
-        active.onstop = null;
-        if (active.state === "recording") active.stop();
-      }
-      release();
-    };
-  }, []);
+    if (enabled && !waiting && !speaking && !processing && !active.current && !error) {
+      void startListening();
+    }
+    if (!enabled || ((waiting || speaking) && active.current)) cancelRecording();
+    if (!enabled) { setPhase("idle"); setError(""); }
+    return () => { if (!enabled) cancelRecording(); };
+  }, [enabled, waiting, speaking, processing, error, phase]);
 
-  const status = error || (state === "idle" ? "Tap to talk" : state === "listening" ? "Listening..." : state === "thinking" ? "Thinking..." : "Speaking...");
+  useEffect(() => () => cancelRecording(), []);
+
+  const state: VoiceState = speaking ? "speaking" : processing || waiting ? "thinking" : enabled ? phase : "idle";
+  const status = error || (!enabled ? "Voice mode off" : state === "listening" ? "Listening..." : state === "thinking" ? "Thinking..." : state === "speaking" ? "Speaking..." : "Listening...");
   return (
-    <section className="voice-orb-wrap">
-      <button
-        type="button"
-        className={`voice-orb is-${state}`}
-        style={{ "--voice-level": level } as React.CSSProperties}
-        aria-label={state === "listening" ? "Stop listening" : state === "speaking" ? (waiting ? "Stop speaking" : "Stop speaking and listen") : "Tap to talk"}
-        disabled={waiting && !speaking}
-        onClick={toggle}
-      >
-        <span className="voice-orb-ring" aria-hidden="true" />
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <section className="voice-orb-wrap" aria-label="Voice assistant">
+      <div className={`voice-orb is-${state}`} style={{ "--voice-level": level } as React.CSSProperties} aria-hidden="true">
+        <span className="voice-orb-ring" />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
           <rect x="9" y="2" width="6" height="12" rx="3" />
           <path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6" />
         </svg>
-      </button>
+      </div>
       {state === "speaking" && <div className="voice-wave" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
       <p className="voice-status" aria-live="polite">{status}</p>
       <div className="voice-text">{question && <p className="voice-question">{question}</p>}{answer && <p className="voice-answer">{answer}</p>}</div>

@@ -14,7 +14,7 @@ build_frontend() {
 }
 
 restart_services() {
-  sudo -n systemctl restart parking-backend parking-frontend
+  sudo -n systemctl restart parking-backend parking-frontend parking-mcp
 }
 
 health_check() {
