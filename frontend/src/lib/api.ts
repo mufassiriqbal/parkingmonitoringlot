@@ -94,6 +94,44 @@ function isParkingStatus(value: unknown): value is ParkingStatus {
   );
 }
 
+const MAX_HISTORY_LIMIT = 500;
+const LAYOUT_CACHE_KEY = "omnisight_layout_cache_v1";
+let layoutCache: Layout | null = null;
+const PARKING_LAYOUT_PATH = "/api/parking/layout";
+
+let layoutRequest: Promise<Layout> | null = null;
+
+function readCachedLayout(): Layout | null {
+  if (layoutCache) return layoutCache;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(LAYOUT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (isLayout(parsed)) {
+      layoutCache = parsed;
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function writeCachedLayout(layout: Layout): void {
+  layoutCache = layout;
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(LAYOUT_CACHE_KEY, JSON.stringify(layout));
+  } catch {}
+}
+
+function invalidateLayoutCache(): void {
+  layoutCache = null;
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(LAYOUT_CACHE_KEY);
+  } catch {}
+}
+
 async function getJson(url: string): Promise<unknown> {
   let response: Response;
   try {
@@ -121,7 +159,10 @@ export async function fetchStatus(): Promise<ParkingStatus> {
 }
 
 export async function fetchHistory(limit: number): Promise<ParkingHistory> {
-  const url = `${apiBase()}/api/parking/history?limit=${encodeURIComponent(String(limit))}`;
+  const safeLimit = Number.isFinite(limit)
+    ? Math.min(MAX_HISTORY_LIMIT, Math.max(0, Math.floor(limit)))
+    : MAX_HISTORY_LIMIT;
+  const url = `${apiBase()}/api/parking/history?limit=${encodeURIComponent(String(safeLimit))}`;
   const result = await getJson(url);
   if (
     !isRecord(result) ||
@@ -138,11 +179,21 @@ export async function fetchHistory(limit: number): Promise<ParkingHistory> {
 }
 
 export async function fetchLayout(): Promise<Layout> {
-  const result = await getJson(`${apiBase()}/api/parking/layout`);
-  if (!isLayout(result)) {
-    throw new Error("The backend returned an invalid parking layout.");
-  }
-  return result;
+  const cached = readCachedLayout();
+  if (cached) return cached;
+  if (layoutRequest) return layoutRequest;
+  layoutRequest = getJson(`${apiBase()}${PARKING_LAYOUT_PATH}`)
+    .then((result) => {
+      if (!isLayout(result)) {
+        throw new Error("The backend returned an invalid parking layout.");
+      }
+      writeCachedLayout(result);
+      return result;
+    })
+    .finally(() => {
+      layoutRequest = null;
+    });
+  return layoutRequest;
 }
 
 export function fetchSnapshotUrl(): string {
@@ -161,17 +212,14 @@ export class LayoutValidationError extends Error {
 
 export async function saveLayout(
   payload: LayoutSavePayload,
-  token: string,
 ): Promise<LayoutSaveResult> {
   let response: Response;
   try {
-    response = await fetch(`${apiBase()}/api/parking/layout`, {
+    response = await fetch(PARKING_LAYOUT_PATH, {
       method: "PUT",
+      credentials: "same-origin",
       cache: "no-store",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Admin-Token": token,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
   } catch {
@@ -179,25 +227,22 @@ export async function saveLayout(
   }
 
   if (!response.ok) {
-    let result: unknown = null;
-    try {
-      result = await response.json();
-    } catch {
-      result = null;
-    }
+    const failure = `Layout save failed (HTTP ${response.status}, PUT ${PARKING_LAYOUT_PATH}).`;
     if (response.status === 422) {
-      const errors =
-        isRecord(result) && Array.isArray(result.detail)
-          ? result.detail.filter((item): item is string => typeof item === "string")
-          : isRecord(result) && Array.isArray(result.errors)
-            ? result.errors.filter((item): item is string => typeof item === "string")
-            : ["The layout is invalid."];
-      throw new LayoutValidationError(errors);
+      const result: unknown = await response.json().catch(() => null);
+      const details = isRecord(result) ? result.detail ?? result.errors : null;
+      const errors = Array.isArray(details)
+        ? details.filter((item): item is string => typeof item === "string")
+        : [];
+      throw new LayoutValidationError([failure, ...errors]);
     }
     if (response.status === 401) {
-      throw new Error("Admin token is missing or incorrect.");
+      throw new Error(`${failure} Sign in to save the layout.`);
     }
-    throw new Error(`Layout save failed (${response.status}).`);
+    if (response.status === 403) {
+      throw new Error(`${failure} Admin access is required to save the layout.`);
+    }
+    throw new Error(failure);
   }
 
   let result: unknown;
@@ -214,6 +259,7 @@ export async function saveLayout(
   ) {
     throw new Error("The backend returned an invalid layout save response.");
   }
+  invalidateLayoutCache();
   return {
     version: result.version,
     slots: result.slots,

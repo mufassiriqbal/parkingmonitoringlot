@@ -5,6 +5,7 @@ import ConnectionBadge from "@/components/ConnectionBadge";
 import HistoryTable from "@/components/HistoryTable";
 import LiveTrend from "@/components/LiveTrend";
 import SlotEditor from "@/components/SlotEditor";
+import { useSlotMutationPermission } from "@/components/SlotMutationProvider";
 import SlotGrid from "@/components/SlotGrid";
 import Totals from "@/components/Totals";
 import VideoPanel from "@/components/VideoPanel";
@@ -16,7 +17,8 @@ export default function DashboardPage() {
   const { status, transitions, connected, apiError, refreshStatus } =
     useParkingSocket();
   const { layout, error: layoutError, reload: reloadLayout } = useLayout();
-  const history = useHistory(transitions);
+  const history = useHistory(transitions, connected);
+  const canMutateSlots = useSlotMutationPermission();
   const [editorOpen, setEditorOpen] = useState(false);
 
   const refreshDashboard = async () => {
@@ -31,13 +33,15 @@ export default function DashboardPage() {
           <h1>Lot overview</h1>
         </div>
         <div className="dashboard-actions">
-          <button
-            className="button-secondary"
-            type="button"
-            onClick={() => setEditorOpen(true)}
-          >
-            Configure slots
-          </button>
+          {canMutateSlots && (
+            <button
+              className="button-secondary"
+              type="button"
+              onClick={() => setEditorOpen(true)}
+            >
+              Configure slots
+            </button>
+          )}
           <ConnectionBadge connected={connected} />
         </div>
       </header>
@@ -59,9 +63,9 @@ export default function DashboardPage() {
           />
           <div className="totals-stack">
             <Totals status={status} />
-            <LiveTrend status={status} />
           </div>
         </div>
+        <LiveTrend status={status} />
         <SlotGrid slots={status?.slots ?? []} />
         <HistoryTable
           dbConnected={history.dbConnected}
@@ -69,7 +73,7 @@ export default function DashboardPage() {
           error={history.error}
         />
       </div>
-      {editorOpen && (
+      {canMutateSlots && editorOpen && (
         <SlotEditor
           onClose={() => setEditorOpen(false)}
           onSaved={refreshDashboard}

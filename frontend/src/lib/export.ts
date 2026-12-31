@@ -13,7 +13,7 @@ export function toCsv(
       columns.map((column) => escape(row[column] ?? "")).join(","),
     ),
   ];
-  return lines.join("\r\n");
+  return `\uFEFF${lines.join("\r\n")}`;
 }
 
 export function formatLocalTimeForExport(value: string): string {
@@ -43,6 +43,6 @@ export function downloadText(filename: string, content: string, mime: string): v
     anchor.click();
   } finally {
     anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }

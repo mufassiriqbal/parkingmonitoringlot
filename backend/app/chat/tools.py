@@ -183,6 +183,50 @@ def get_history(limit: int = 20) -> dict[str, Any]:
         return {"error": "Parking history is unavailable"}
 
 
+def get_live_lot_snapshot() -> dict[str, Any]:
+    """Collect a compact live lot snapshot for chat grounding."""
+    status_payload, status_error = _get_json("/api/parking/status")
+    if status_error is not None or status_payload is None:
+        return {"error": "Parking data is unavailable"}
+    slots = status_payload.get("slots")
+    if not isinstance(slots, list):
+        return {"error": "Parking data is unavailable"}
+    vacant_ids = [
+        slot.get("slot_id")
+        for slot in slots
+        if isinstance(slot, dict) and slot.get("status") == "vacant"
+    ]
+    occupied_ids = [
+        slot.get("slot_id")
+        for slot in slots
+        if isinstance(slot, dict) and slot.get("status") == "occupied"
+    ]
+    warning_ids = [
+        slot.get("slot_id")
+        for slot in slots
+        if isinstance(slot, dict) and slot.get("status") == "warning"
+    ]
+    camera = status_payload.get("camera")
+    frame_age_ms = camera.get("frame_age_ms") if isinstance(camera, dict) else None
+    history: dict[str, Any] = {"error": "Parking history is unavailable"}
+    try:
+        history = get_history(20)
+    except Exception:
+        pass
+    return {
+        "vacant_ids": vacant_ids,
+        "occupied_ids": occupied_ids,
+        "warning_ids": warning_ids,
+        "totals": {
+            "total": status_payload.get("total"),
+            "occupied": status_payload.get("occupied"),
+            "vacant": status_payload.get("vacant"),
+        },
+        "frame_age_ms": frame_age_ms,
+        "recent_history": history,
+    }
+
+
 def get_busiest_hours(days: int = 1) -> dict[str, Any]:
     """Count parking changes by local hour over recent days."""
     try:

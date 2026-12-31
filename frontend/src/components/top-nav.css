@@ -1,0 +1,92 @@
+.nav .nav-inner {
+  flex-wrap: nowrap;
+  min-height: calc(var(--topbar-height) + var(--safe-top) - 1px);
+}
+
+.nav .nav-identity,
+.nav-account form {
+  flex: none;
+}
+
+.nav .nav-balance {
+  flex: 0 1 auto;
+}
+
+.nav .nav-account {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.nav-account-role {
+  color: var(--cyan);
+  font: 600 0.6875rem var(--font-mono);
+  text-transform: uppercase;
+}
+
+.nav-account-role[data-role="admin"] {
+  color: var(--warning);
+}
+
+.nav-toggle {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .nav .nav-device {
+    display: none;
+  }
+
+  .nav .nav-account .button-secondary {
+    padding: 0.5rem 0.625rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (width < 640px) {
+  .nav .nav-inner {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .nav .nav-toggle {
+    display: grid;
+    flex: 0 0 34px;
+    height: 34px;
+    place-items: center;
+    padding: 0;
+    border-color: var(--border);
+    background: var(--surface-raised);
+    box-shadow: none;
+  }
+
+  .nav .nav-mark,
+  .nav .nav-links {
+    display: none;
+  }
+
+  .nav .nav-links[data-open="true"] {
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    display: flex;
+    justify-content: safe center;
+    padding-inline: var(--page-start) var(--page-end);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--panel-shadow);
+  }
+
+  .nav .nav-balance {
+    flex: 1 1 0;
+  }
+
+  .nav .nav-account,
+  .nav .nav-account .status-pill {
+    gap: 5px;
+  }
+
+  .nav .nav-account .status-pill {
+    padding-inline: 6px;
+  }
+}

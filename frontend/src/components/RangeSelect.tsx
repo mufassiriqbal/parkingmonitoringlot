@@ -1,4 +1,4 @@
-export type ReportRange = "6h" | "24h" | "all";
+export type ReportRange = "6h" | "24h" | "7d" | "all";
 
 interface RangeSelectProps {
   value: ReportRange;
@@ -8,6 +8,7 @@ interface RangeSelectProps {
 const ranges: { value: ReportRange; label: string }[] = [
   { value: "6h", label: "6 h" },
   { value: "24h", label: "24 h" },
+  { value: "7d", label: "7 d" },
   { value: "all", label: "All loaded" },
 ];
 

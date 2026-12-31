@@ -9,10 +9,14 @@ function displayNumber(value: number | null | undefined, suffix = ""): string {
 }
 
 export default function Totals({ status }: TotalsProps) {
+  const occupancyPercent =
+    status && status.total > 0
+      ? Math.round((status.occupied / status.total) * 100)
+      : null;
   const values = [
-    { label: "Occupied", value: status?.occupied ?? "—", className: "occupied-total" },
     { label: "Vacant", value: status?.vacant ?? "—", className: "vacant-total" },
-    { label: "Total slots", value: status?.total ?? "—", className: "" },
+    { label: "Occupied", value: status?.occupied ?? "—", className: "occupied-total" },
+    { label: "Total slots", value: status?.total ?? "—", className: "total-slots" },
   ];
 
   return (
@@ -30,6 +34,35 @@ export default function Totals({ status }: TotalsProps) {
             <strong className="metric-value">{item.value}</strong>
           </div>
         ))}
+      </div>
+      <div className="occupancy-summary">
+        <svg
+          className="occupancy-ring"
+          viewBox="0 0 48 48"
+          role="img"
+          aria-label={
+            occupancyPercent === null
+              ? "Occupancy unavailable"
+              : `${occupancyPercent}% occupied`
+          }
+        >
+          <circle className="occupancy-ring-track" cx="24" cy="24" r="18" />
+          <circle
+            className="occupancy-ring-value"
+            cx="24"
+            cy="24"
+            r="18"
+            pathLength="100"
+            strokeDasharray="100"
+            strokeDashoffset={100 - (occupancyPercent ?? 0)}
+          />
+        </svg>
+        <div className="occupancy-copy">
+          <strong className="mono-value">
+            {occupancyPercent === null ? "—" : `${occupancyPercent}%`}
+          </strong>
+          <span>of spaces occupied</span>
+        </div>
       </div>
       <dl className="camera-details">
         <div>

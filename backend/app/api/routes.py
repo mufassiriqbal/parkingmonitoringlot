@@ -1,11 +1,10 @@
 import asyncio
-import secrets
 import time
 
 import cv2
 from fastapi import (
     APIRouter,
-    Header,
+    Depends,
     HTTPException,
     Query,
     WebSocket,
@@ -14,7 +13,9 @@ from fastapi import (
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from app.api.auth_guard import require_admin
 from app.core.config import get_settings
+from app.core.security import verify_api_auth
 from app.database.mongo import MongoStore
 from app.parking.layout_store import save_layout_everywhere, validate_layout
 from app.parking.slots import ParkingSlot, SlotConfig
@@ -101,15 +102,9 @@ async def parking_snapshot_image() -> Response:
 @router.put("/api/parking/layout")
 async def save_parking_layout(
     payload: LayoutRequest,
-    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    _admin: None = Depends(require_admin),
 ) -> dict[str, int | bool]:
     settings = get_settings()
-    if not x_admin_token or not secrets.compare_digest(
-        x_admin_token,
-        settings.ADMIN_TOKEN,
-    ):
-        raise HTTPException(status_code=401, detail="Invalid admin token.")
-
     slots_payload = [
         {"slot_id": slot.slot_id, "points": slot.points}
         for slot in payload.slots
@@ -186,6 +181,9 @@ async def parking_history(
 
 @router.websocket("/api/ws/parking")
 async def parking_websocket(websocket: WebSocket) -> None:
+    if not verify_api_auth(websocket):
+        await websocket.close(code=4401, reason="Unauthorized")
+        return
     try:
         await websocket.accept()
         known_events = {

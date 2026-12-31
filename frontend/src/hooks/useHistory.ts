@@ -5,21 +5,22 @@ import { fetchHistory } from "@/lib/api";
 import type { HistoryEvent, ParkingHistory } from "@/lib/types";
 
 const REFRESH_INTERVAL_MS = 5000;
+const WS_DEBOUNCE_MS = 2000;
 
 function eventKey(event: HistoryEvent): string {
   return `${event.camera_id}:${event.slot_id}:${event.old}:${event.new}:${event.at}`;
 }
 
-export function useHistory(transitions: HistoryEvent[]) {
+export function useHistory(transitions: HistoryEvent[], connected = false) {
   const [history, setHistory] = useState<ParkingHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastFetchRef = useRef(0);
   const inFlightRef = useRef(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     if (
       inFlightRef.current ||
-      Date.now() - lastFetchRef.current < REFRESH_INTERVAL_MS
+      (!force && Date.now() - lastFetchRef.current < REFRESH_INTERVAL_MS)
     ) {
       return;
     }
@@ -40,28 +41,20 @@ export function useHistory(transitions: HistoryEvent[]) {
   }, [refresh]);
 
   useEffect(() => {
-    if (!error) return;
+    if (connected) return;
     const timer = window.setInterval(() => {
       void refresh();
     }, REFRESH_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [error, refresh]);
+  }, [connected, refresh]);
 
   useEffect(() => {
-    if (transitions.length === 0) return;
-    let timer: number;
-    const schedule = () => {
-      const wait = inFlightRef.current
-        ? 250
-        : Math.max(0, REFRESH_INTERVAL_MS - (Date.now() - lastFetchRef.current));
-      timer = window.setTimeout(() => {
-        if (inFlightRef.current) schedule();
-        else void refresh();
-      }, wait);
-    };
-    schedule();
+    if (!connected || transitions.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void refresh(true);
+    }, WS_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [refresh, transitions]);
+  }, [connected, transitions, refresh]);
 
   const events = useMemo(() => {
     const merged = new Map<string, HistoryEvent>();

@@ -1,0 +1,212 @@
+main.auth-page {
+  --inset: clamp(16px, 4vw, 32px);
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(var(--inset), env(safe-area-inset-top))
+    max(var(--inset), env(safe-area-inset-right))
+    max(var(--inset), env(safe-area-inset-bottom))
+    max(var(--inset), env(safe-area-inset-left));
+  background: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.16), transparent 55%), #060911;
+  font-variant-numeric: tabular-nums;
+}
+
+.auth-page .auth-card {
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+  padding: clamp(20px, 5vw, 32px);
+  color: #f8fafc;
+  background: #0d1320;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 18px;
+  box-shadow: 0 24px 72px #0006, inset 0 1px #ffffff0a;
+  overflow-wrap: anywhere;
+}
+
+@supports (backdrop-filter: blur(20px)) {
+  .auth-page .auth-card {
+    background: rgba(13, 19, 32, 0.88);
+    backdrop-filter: blur(20px);
+  }
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 22px;
+  font-size: 17px;
+  letter-spacing: -0.035em;
+  font-weight: 700;
+}
+
+.auth-brand svg {
+  width: 34px;
+  height: 34px;
+  padding: 2px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #6366f1 25%, #0891b2);
+  box-shadow: 0 4px 18px #6366f13d, inset 0 1px #ffffff38;
+}
+
+.auth-card .auth-heading {
+  margin: 0 0 6px;
+  font-size: clamp(25px, 4vw, 30px);
+  letter-spacing: -0.035em;
+}
+
+.auth-card .auth-note {
+  margin-bottom: 22px;
+  color: #a7b5ca;
+  font-size: 14px;
+}
+
+.auth-card .auth-form {
+  gap: 16px;
+}
+
+.auth-card .auth-field {
+  min-width: 0;
+  gap: 6px;
+}
+
+.auth-card .auth-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-card .auth-input,
+.auth-card button {
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 12px;
+}
+
+.auth-card .auth-input {
+  padding: 11px 14px;
+  background: #131c2e;
+  border: 1px solid #94a3b82e;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.auth-input::placeholder {
+  color: #8c9bb2;
+}
+
+.auth-card .auth-password {
+  position: relative;
+}
+
+.auth-card .auth-password-input {
+  padding-right: 72px;
+}
+
+.auth-card .auth-toggle,
+.auth-card .auth-toggle:hover {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 64px;
+  padding: 0;
+  font-size: 13px;
+  background: transparent;
+  color: #a5b4fc;
+  border: none;
+  box-shadow: none;
+  transform: none;
+}
+
+.auth-card .auth-toggle:hover {
+  color: white;
+}
+
+.auth-card .auth-consent {
+  margin-block: -8px;
+}
+
+.auth-card .auth-consent input {
+  margin: 0;
+  accent-color: #6366f1;
+}
+
+.auth-card .auth-submit,
+.auth-card .auth-google {
+  min-height: 46px;
+  font-size: 15px;
+}
+
+.auth-card .auth-submit {
+  background: #5659df;
+  box-shadow: 0 5px 16px #6366f126;
+}
+
+.auth-card .auth-submit:hover:not(:disabled) {
+  background: #5e61eb;
+}
+
+.auth-card .auth-divider {
+  margin: 16px 0;
+  gap: 14px;
+  font-size: 13px;
+}
+
+.auth-card .auth-google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding-inline: 8px;
+  background: #131c2e;
+  border-color: #94a3b838;
+  box-shadow: none;
+}
+
+.auth-card .auth-google:hover:not(:disabled) {
+  background: #1b2840;
+  border-color: #94a3b866;
+  box-shadow: none;
+}
+
+.auth-card .auth-footer {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.auth-card .auth-footer a {
+  color: #a5b4fc;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.auth-card .auth-error,
+.auth-card .auth-success {
+  padding: 10px 12px;
+  margin: 14px 0 18px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.auth-card .auth-error {
+  background: #f43f5e14;
+  border: 1px solid #f43f5e52;
+  color: #fda4af;
+}
+
+.auth-card .auth-success {
+  background: #10b98114;
+  border: 1px solid #10b98152;
+  color: #6ee7b7;
+}
+
+.auth-page .auth-card :is(input, button, a):focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
+
+.auth-page .auth-card .auth-toggle:focus-visible {
+  outline-offset: -3px;
+}

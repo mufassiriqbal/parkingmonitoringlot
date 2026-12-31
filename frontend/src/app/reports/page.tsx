@@ -11,14 +11,15 @@ import { fetchHistory } from "@/lib/api";
 import { useParkingSocket } from "@/hooks/useParkingSocket";
 import type { HistoryEvent, ParkingHistory } from "@/lib/types";
 
-const HISTORY_LIMIT = 1000;
+const HISTORY_LIMIT = 500;
 const REFRESH_INTERVAL_MS = 60_000;
 const SIX_HOURS_MS = 6 * 60 * 60_000;
 const ONE_DAY_MS = 24 * 60 * 60_000;
+const SEVEN_DAYS_MS = 7 * ONE_DAY_MS;
 
 function axisTime(value: number, range: ReportRange): string {
   const date = new Date(value);
-  if (range !== "all") {
+  if (range === "6h" || range === "24h") {
     return date.toLocaleTimeString(undefined, {
       hour: "2-digit",
       minute: "2-digit",
@@ -26,10 +27,9 @@ function axisTime(value: number, range: ReportRange): string {
     });
   }
   return date.toLocaleString(undefined, {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
+    month: range === "all" ? "2-digit" : "short",
+    day: "numeric",
+    ...(range === "all" ? { year: "2-digit" as const } : {}),
   });
 }
 
@@ -40,6 +40,11 @@ function formatDuration(milliseconds: number): string {
 
 function sortNewestFirst(events: HistoryEvent[]): HistoryEvent[] {
   return [...events].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+function localDateStamp(value: number): string {
+  const date = new Date(value);
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
 export default function ReportsPage() {
@@ -102,7 +107,10 @@ export default function ReportsPage() {
       ? nowMs - SIX_HOURS_MS
       : range === "24h"
         ? nowMs - ONE_DAY_MS
+        : range === "7d"
+          ? nowMs - SEVEN_DAYS_MS
         : allLoadedStartMs;
+  const rangeDurationMs = Math.max(0, nowMs - rangeStartMs);
 
   const occupancyPoints = useMemo(
     () =>
@@ -136,7 +144,32 @@ export default function ReportsPage() {
     slot_id: slot.slot_id,
     current_status: currentStatuses.get(slot.slot_id) ?? "Unknown",
     occupiedMs: slot.occupiedMs,
+    occupancyPercent:
+      rangeDurationMs > 0 ? (slot.occupiedMs / rangeDurationMs) * 100 : 0,
   }));
+  const peakPoint = occupancyPoints.reduce<(typeof occupancyPoints)[number] | null>(
+    (peak, point) => (!peak || point.occupied > peak.occupied ? point : peak),
+    null,
+  );
+  const totalOccupiedMs = slotUtilization.reduce((total, slot) => total + slot.occupiedMs, 0);
+  const averageOccupancyPercent =
+    currentSlots.length > 0 && rangeDurationMs > 0
+      ? (totalOccupiedMs / (currentSlots.length * rangeDurationMs)) * 100
+      : null;
+  const busiestHour = hourlyChanges.reduce<{ hour: number; changes: number } | null>(
+    (peak, hour) =>
+      hour.changes > 0 && (!peak || hour.changes > peak.changes) ? hour : peak,
+    null,
+  );
+  const reportSummary = {
+    peakOccupied: peakPoint?.occupied ?? null,
+    peakTime: peakPoint ? axisTime(peakPoint.t, range) : null,
+    averageOccupancyPercent,
+    busiestHour: busiestHour ? `${String(busiestHour.hour).padStart(2, "0")}:00` : null,
+    totalChanges: rangeEvents.length,
+    currentOccupied: status?.occupied ?? null,
+    totalSlots: status?.total ?? null,
+  };
   const busiestBars = hourlyChanges.map(({ hour, changes }) => ({
     label: hour % 3 === 0 ? String(hour).padStart(2, "0") : "",
     value: changes,
@@ -165,6 +198,108 @@ export default function ReportsPage() {
         </p>
       )}
 
+      <section
+        className="report-summary-grid"
+        aria-label="Selected range summary"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+          gap: "var(--space-2)",
+        }}
+      >
+        {[
+          {
+            label: "Peak occupied",
+            value: peakPoint ? String(peakPoint.occupied) : "—",
+            detail: peakPoint ? axisTime(peakPoint.t, range) : "Waiting for data",
+            color: "#2dd4bf",
+            tint: "rgb(45 212 191 / 6%)",
+          },
+          {
+            label: "Average occupancy",
+            value:
+              averageOccupancyPercent === null
+                ? "—"
+                : `${averageOccupancyPercent.toFixed(1)}%`,
+            detail: "Selected range",
+            color: "#818cf8",
+            tint: "rgb(129 140 248 / 6%)",
+          },
+          {
+            label: "Busiest hour",
+            value: reportSummary.busiestHour ?? "—",
+            detail: busiestHour ? `${busiestHour.changes} changes` : "No changes yet",
+            color: "#fbbf24",
+            tint: "rgb(251 191 36 / 6%)",
+          },
+          {
+            label: "Total changes",
+            value: String(rangeEvents.length),
+            detail: "Selected range",
+            color: "#38bdf8",
+            tint: "rgb(56 189 248 / 6%)",
+          },
+          {
+            label: "Currently occupied",
+            value:
+              status === null
+                ? "—"
+                : `${status.occupied} / ${status.total}`,
+            detail: "Spaces occupied / total",
+            color: "#fb7185",
+            tint: "rgb(251 113 133 / 6%)",
+          },
+        ].map((card) => (
+          <article
+            className="report-summary-card"
+            key={card.label}
+            style={{
+              minWidth: 0,
+              border: "1px solid var(--border)",
+              borderTop: `3px solid ${card.color}`,
+              borderRadius: "var(--radius-tile, 12px)",
+              padding: "var(--space-3)",
+              background: card.tint,
+            }}
+          >
+            <p
+              style={{
+                margin: 0,
+                color: "var(--muted)",
+                fontSize: "11px",
+                fontWeight: 700,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+              }}
+            >
+              {card.label}
+            </p>
+            <strong
+              className="mono-value"
+              style={{
+                display: "block",
+                marginTop: "var(--space-2)",
+                color: "var(--text)",
+                fontSize: "clamp(1.25rem, 3vw, 1.75rem)",
+                lineHeight: 1.15,
+              }}
+            >
+              {card.value}
+            </strong>
+            <span
+              style={{
+                display: "block",
+                marginTop: "var(--space-1)",
+                color: "var(--muted)",
+                fontSize: "0.75rem",
+              }}
+            >
+              {card.detail}
+            </span>
+          </article>
+        ))}
+      </section>
+
       <section className="panel report-panel" aria-labelledby="occupancy-heading">
         <div className="panel-heading">
           <div>
@@ -180,6 +315,8 @@ export default function ReportsPage() {
           height={280}
           yLabel="Occupied"
           xFormat={(value) => axisTime(value, range)}
+          capacity={status?.total}
+          loading={historyLoading || !status}
         />
       </section>
 
@@ -191,7 +328,11 @@ export default function ReportsPage() {
               <h2 id="busy-hours-heading">Busiest hours</h2>
             </div>
           </div>
-          <BarChart bars={busiestBars} orientation="vertical" />
+          <BarChart
+            bars={busiestBars}
+            orientation="vertical"
+            loading={historyLoading}
+          />
         </section>
 
         <section className="panel report-panel" aria-labelledby="utilization-heading">
@@ -205,6 +346,8 @@ export default function ReportsPage() {
             bars={utilizationBars}
             orientation="horizontal"
             valueFormat={formatDuration}
+            scaleMax={rangeDurationMs}
+            loading={historyLoading || !status}
           />
         </section>
       </div>
@@ -220,7 +363,8 @@ export default function ReportsPage() {
           events={rangeEvents}
           slots={summaryForExport}
           range={range}
-          date={new Date(nowMs).toISOString().slice(0, 10)}
+          date={localDateStamp(nowMs)}
+          summary={reportSummary}
         />
       </section>
 
