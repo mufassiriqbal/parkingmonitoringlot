@@ -12,6 +12,7 @@ type Props = {
   answer?: string;
   speaking: boolean;
   waiting: boolean;
+  stopSpeech?: () => void;
 };
 
 export default function VoiceOrb({ enabled, onQuestion, question, answer, speaking, waiting }: Props) {
