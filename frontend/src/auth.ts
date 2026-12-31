@@ -3,6 +3,7 @@ import Credentials from "next-auth/providers/credentials";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { authConfig } from "@/auth.config";
+import { readEpoch } from "@/lib/epoch";
 import {
   getUsersCollection,
   type UserDocument,
@@ -22,6 +23,7 @@ declare module "next-auth" {
 
 declare module "next-auth/jwt" {
   interface JWT {
+    epoch?: string | null;
     role?: UserRole;
     status?: UserStatus;
     roleCheckedAt?: number;
@@ -141,6 +143,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth(async (request) => (
       }
     },
     async jwt({ token, user, trigger }) {
+      const epoch = readEpoch();
+      if (user) token.epoch = epoch;
+      if (!epoch || token.epoch !== epoch) return null;
       const email = normalizeEmail(user?.email ?? token.email ?? "");
       if (!email || token.status === "disabled") return null;
       const now = Date.now();
@@ -168,6 +173,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth(async (request) => (
       return token;
     },
     async session({ session, token }) {
+      if (!token.epoch || token.epoch !== readEpoch()) {
+        throw new Error("Session expired");
+      }
       session.user.role = token.role === "admin" ? "admin" : "viewer";
       return session;
     },

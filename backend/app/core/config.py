@@ -29,10 +29,14 @@ class Settings(BaseSettings):
     FFMPEG_PATH: str = "ffmpeg"
     ADMIN_TOKEN: str = ""
     CHAT_MODEL: str = "qwen2.5:3b"
+    DEEPGRAM_API_KEY: str = ""
+    DEEPGRAM_LANGUAGE: str = "en"
+    TTS_VOICE: str = "aura-2-thalia-en"
     API_AUTH_TOKEN: str = ""
     ADMIN_EMAIL: str = ""
     ADMIN_EMAILS: str = ""
     AUTH_SECRET: str = ""
+    AUTH_EPOCH_FILE: str = ""
 
     _SECRET_FIELDS = frozenset(
         {
@@ -43,6 +47,7 @@ class Settings(BaseSettings):
             "ADMIN_EMAIL",
             "MCP_TOKEN",
             "API_AUTH_TOKEN",
+            "DEEPGRAM_API_KEY",
             "AUTH_SECRET",
         }
     )

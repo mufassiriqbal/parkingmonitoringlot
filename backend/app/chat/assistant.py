@@ -189,11 +189,6 @@ def _finalize_tool_answer(
     return answer
 
 
-def _chunks(text: str, size: int = 24) -> Iterator[str]:
-    for start in range(0, len(text), size):
-        yield text[start : start + size]
-
-
 def _tool_summaries(tool_results: list[dict[str, Any]]) -> list[str]:
     return [
         result["summary"]
@@ -355,8 +350,7 @@ def ask_stream(
     if intent is not None:
         result = _direct_tool_answer(intent, _TOOL_FUNCTIONS[intent])
         answer = result["answer"]
-        for piece in _chunks(answer):
-            yield {"type": "delta", "content": piece}
+        yield {"type": "delta", "content": answer}
         yield {
             "type": "done",
             "answer": answer,
@@ -381,6 +375,14 @@ def ask_stream(
         try:
             for piece in _stream_turn(messages, settings, TOOL_SCHEMAS, calls):
                 parts.append(piece)
+                if calls:
+                    continue
+                if tools_used and _tool_summaries(tool_results):
+                    # Once the final turn starts, the tool summary determines the answer.
+                    answer = _finalize_tool_answer("", tool_results)
+                    yield {"type": "delta", "content": answer}
+                    yield {"type": "done", "answer": answer, "tools_used": tools_used, "model": model}
+                    return
                 if not tools_used:
                     yield {"type": "delta", "content": piece}
         except RuntimeError as exc:
@@ -398,8 +400,7 @@ def ask_stream(
             answer = "".join(parts)
             if tools_used:
                 answer = _finalize_tool_answer(answer, tool_results)
-                for piece in _chunks(answer):
-                    yield {"type": "delta", "content": piece}
+                yield {"type": "delta", "content": answer}
             yield {
                 "type": "done",
                 "answer": answer,
@@ -435,8 +436,7 @@ def ask_stream(
                 if summaries
                 else "I couldn't complete the answer within the tool-call limit."
             )
-            for piece in _chunks(answer):
-                yield {"type": "delta", "content": piece}
+            yield {"type": "delta", "content": answer}
             yield {
                 "type": "done",
                 "answer": answer,

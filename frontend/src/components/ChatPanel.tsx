@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type UIEvent } from "react";
-import { apiBase } from "@/lib/api";
-import { askParking } from "@/lib/chat";
+import { splitSentences, streamChat } from "@/lib/chatStream";
+import { speakQueue } from "@/lib/voice";
 import {
   chatTitleFromMessage,
   createChatThread,
@@ -15,6 +15,8 @@ import {
   type StoredChatMessage,
 } from "./chatStorage";
 
+import VoiceButton from "./VoiceButton";
+import VoiceOrb from "./VoiceOrb";
 import "./chat-layout.css";
 
 type ChatMessage = StoredChatMessage;
@@ -172,109 +174,34 @@ export default function ChatPanel() {
     setDrawerOpen(false);
   };
 
-  const streamAnswer = async (
-    value: string,
-    scope: ChatMode,
-    assistantId: number,
-    threadId: number,
-    contextMessages: Array<{ role: "user" | "assistant"; content: string }>,
-  ) => {
-    let response: Response;
-    try {
-      response = await fetch(`${apiBase()}/api/chat/stream`, {
-        method: "POST",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: value, mode: scope, messages: contextMessages, threadId }),
-      });
-    } catch {
-      throw new Error("Could not reach the assistant. Check that the backend is running.");
-    }
+  const [speaking, setSpeaking] = useState(false);
+  const [speechError, setSpeechError] = useState("");
+  const playback = useRef<ReturnType<typeof speakQueue> | null>(null);
+  const request = useRef<AbortController | null>(null);
 
-    if (response.status === 401) window.dispatchEvent(new Event("omnisight:unauthorized"));
-    if (response.status === 404) {
-      const result = await askParking(value);
-      setModelName(result.model);
-      setMessages((current) =>
-        current.map((item) =>
-          item.id === assistantId
-            ? { ...item, content: result.answer, toolsUsed: result.tools_used }
-            : item,
-        ),
-      );
-      return;
-    }
+  function stopSpeech() {
+    playback.current?.stop();
+    playback.current = null;
+    setSpeaking(false);
+  }
 
-    if (!response.ok) {
-      let detail = "The assistant could not answer right now.";
-      try {
-        const body: unknown = await response.json();
-        if (body && typeof body === "object" && typeof (body as { detail?: unknown }).detail === "string") {
-          detail = (body as { detail: string }).detail;
-        }
-      } catch {}
-      throw new Error(detail);
-    }
+  useEffect(() => () => {
+    request.current?.abort();
+    stopSpeech();
+  }, [activeThreadId]);
 
-    if (!response.body) {
-      throw new Error("The assistant returned an empty response.");
-    }
-
-    let answer = "";
-    let toolsUsed: string[] | undefined;
-
-    const consumeLine = (line: string) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      const parsed: unknown = JSON.parse(trimmed);
-      if (!parsed || typeof parsed !== "object") return;
-      const event = parsed as Record<string, unknown>;
-      if (event.type === "delta" && typeof event.content === "string") {
-        answer += event.content;
-        setMessages((current) =>
-          current.map((item) =>
-            item.id === assistantId ? { ...item, content: answer } : item,
-          ),
-        );
-      } else if (event.type === "done") {
-        if (typeof event.answer === "string") answer = event.answer;
-        if (Array.isArray(event.tools_used)) {
-          toolsUsed = event.tools_used.filter(
-            (name): name is string => typeof name === "string",
-          );
-        }
-        if (typeof event.model === "string") setModelName(event.model);
-      } else if (event.type === "error" && typeof event.error === "string") {
-        throw new Error(event.error);
-      }
-    };
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { done, value: chunk } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(chunk, { stream: true });
-      let newline = buffer.indexOf("\n");
-      while (newline !== -1) {
-        consumeLine(buffer.slice(0, newline));
-        buffer = buffer.slice(newline + 1);
-        newline = buffer.indexOf("\n");
-      }
-    }
-    if (buffer.trim()) consumeLine(buffer);
-
-    setMessages((current) =>
-      current.map((item) =>
-        item.id === assistantId ? { ...item, content: answer, toolsUsed } : item,
-      ),
-    );
-  };
-
-  const sendQuestion = async (value: string) => {
+  const sendQuestion = async (value: string, voice = false): Promise<void> => {
     const trimmed = value.trim();
     if (!trimmed || waiting || activeThreadId === null) return;
+
+    stopSpeech();
+    setSpeechError("");
+    const controller = new AbortController();
+    request.current = controller;
+    const queue = speakQueue([], () => setSpeaking(true));
+    playback.current = queue;
+    let answer = "";
+    let pending = "";
 
     const threadId = activeThreadId;
     const isFirstUserMessage = !messages.some((item) => item.role === "user");
@@ -293,10 +220,35 @@ export default function ChatPanel() {
     setQuestion("");
     setWaiting(true);
     stickToBottomRef.current = true;
-    textareaRef.current?.focus({ preventScroll: true });
+    if (!voice) textareaRef.current?.focus({ preventScroll: true });
     try {
-      await streamAnswer(trimmed, mode, assistantId, threadId, contextMessages);
+      await streamChat(trimmed, (delta) => {
+        answer += delta;
+        const content = answer;
+        setMessages((current) => current.map((item) =>
+          item.id === assistantId ? { ...item, content } : item,
+        ));
+        if (queue && playback.current === queue) {
+          const { sentences, remainder } = splitSentences(pending + delta);
+          pending = remainder;
+          if (sentences.length) queue.push(sentences);
+        }
+      }, (toolsUsed, model) => {
+        if (model) setModelName(model);
+        setMessages((current) => current.map((item) =>
+          item.id === assistantId ? { ...item, toolsUsed } : item,
+        ));
+        if (queue && playback.current === queue) {
+          if (pending.trim()) queue.push([pending]);
+          void queue.finished().catch(() => {
+            if (playback.current === queue) setSpeechError("Speech unavailable.");
+          }).finally(() => {
+            if (playback.current === queue) stopSpeech();
+          });
+        }
+      }, { mode, messages: contextMessages, threadId, signal: controller.signal });
     } catch (error) {
+      stopSpeech();
       const content =
         error instanceof Error
           ? error.message
@@ -493,6 +445,19 @@ export default function ChatPanel() {
             )}
           </div>
 
+          <VoiceOrb
+            key={activeThreadId}
+            onQuestion={(text) => sendQuestion(text, true)}
+            question={messages.at(-2)?.role === "user" ? messages.at(-2)?.content : undefined}
+            answer={lastMessage?.role === "assistant" ? lastMessage.content : undefined}
+            speaking={speaking}
+            waiting={waiting}
+            stopSpeech={stopSpeech}
+          />
+          <div style={{ display: "flex", justifyContent: "center", gap: 12, fontSize: "0.875rem" }}>
+            {speaking && <button type="button" onClick={stopSpeech}>Stop</button>}
+            {speechError && <span role="status">{speechError}</span>}
+          </div>
           <form className="chat-composer" onSubmit={submit}>
             {showJump && (
               <button className="chat-jump" type="button" aria-label="Jump to bottom" onClick={jumpToBottom}>
@@ -541,17 +506,12 @@ export default function ChatPanel() {
               {question.length > 400 && (
                 <span className="chat-character-count">{question.length}/500</span>
               )}
-              <button
-                type="button"
-                className="chat-mic"
-                aria-label="Voice input (coming soon)"
-                aria-disabled="true"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <rect x="9" y="2" width="6" height="12" rx="3" />
-                  <path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6" />
-                </svg>
-              </button>
+              <VoiceButton
+                key={activeThreadId}
+                onTranscript={(text) =>
+                  setQuestion((draft) => [draft.trimEnd(), text].filter(Boolean).join(" ").slice(0, 500))
+                }
+              />
               <button
                 className="chat-send"
                 type="submit"

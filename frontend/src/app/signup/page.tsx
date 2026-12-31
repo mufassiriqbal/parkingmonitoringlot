@@ -49,7 +49,7 @@ export default async function SignupPage({
           }}
           googleAction={async () => {
             "use server";
-            const url = await signIn("google", { redirect: false, redirectTo: destination })
+            const url = await signIn("google", { redirect: false, redirectTo: "/" })
               .catch(() => null);
             if (!url) return "Could not continue with Google. Try again.";
             redirect(url);

@@ -11,7 +11,7 @@ import "./top-nav.css";
 const links = [
   { href: "/", label: "Overview" },
   { href: "/reports", label: "Reports" },
-  { href: "/c", label: "Chat" },
+  { href: "/chat", label: "Chat" },
 ];
 
 export default function TopNav({ session }: { session: Session | null }) {
@@ -79,7 +79,7 @@ export default function TopNav({ session }: { session: Session | null }) {
         </div>
         <div className="nav-links" id="primary-links" data-open={open}>
           {links.map((link) => {
-            const active = pathname === link.href || (pathname === "/chat" && link.href === "/c");
+            const active = pathname === link.href;
             return (
               <Link
                 aria-current={active ? "page" : undefined}

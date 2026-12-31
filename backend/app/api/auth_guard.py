@@ -1,7 +1,10 @@
+import secrets
+
 import jwt
 from fastapi import HTTPException, Request
 
 from app.core.config import get_settings
+from app.core.epoch import read_epoch
 
 SESSION_COOKIE_NAMES = (
     "__Secure-authjs.session-token",
@@ -22,7 +25,7 @@ def _session_token(request: Request) -> str | None:
     return None
 
 
-async def require_admin(request: Request) -> None:
+def session_claims(request: Request) -> dict[str, object]:
     settings = get_settings()
     authorization = request.headers.get("authorization")
     if authorization is not None:
@@ -45,8 +48,20 @@ async def require_admin(request: Request) -> None:
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Authentication required.") from None
 
+    epoch = payload.get("epoch")
+    current = read_epoch()
+    if not isinstance(epoch, str) or not current or not secrets.compare_digest(
+        epoch.encode(), current.encode()
+    ):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
+    return payload
+
+
+async def require_admin(request: Request) -> None:
+    payload = session_claims(request)
     email = payload.get("email")
-    admin_email = settings.ADMIN_EMAIL.strip().lower()
+    admin_email = get_settings().ADMIN_EMAIL.strip().lower()
     if (
         payload.get("status") == "disabled"
         or not admin_email

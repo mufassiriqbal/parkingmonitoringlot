@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { authConfig } from "@/auth.config";
+import { readEpoch } from "@/lib/epoch";
 import { isSlotAdminEmail } from "@/lib/slot-admin";
 
 const SESSION_NAMES = ["__Secure-authjs.session-token", "authjs.session-token"];
@@ -30,7 +31,7 @@ export async function PUT(request: NextRequest) {
   const claims = secret && token
     ? await authConfig.jwt?.decode?.({ token, secret, salt: "" })
     : null;
-  if (!claims) {
+  if (!claims?.epoch || claims.epoch !== readEpoch()) {
     return Response.json({ detail: "Authentication required." }, { status: 401 });
   }
   if (claims.status === "disabled" || !isSlotAdminEmail(claims.email)) {

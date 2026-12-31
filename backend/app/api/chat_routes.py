@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections.abc import Iterator
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -50,30 +51,24 @@ async def chat_stream(request: Request, payload: ChatRequest) -> StreamingRespon
     require_api_auth(request)
     enforce_rate_limit(request, "chat_stream", CHAT_STREAM_RATE_LIMIT)
     _validate(payload)
-    model = get_settings().CHAT_MODEL
 
-    def events():
+    def events() -> Iterator[str]:
         try:
-            for event in ask_stream(
-                payload.question,
-                payload.mode,
-                payload.messages,
-            ):
-                yield json.dumps(event, ensure_ascii=False) + "\n"
+            for event in ask_stream(payload.question, payload.mode, payload.messages):
+                if event["type"] == "delta":
+                    data = {"delta": event["content"]}
+                else:
+                    data = {"done": True, "tools_used": event["tools_used"]}
+                yield f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
         except Exception:
-            fallback = {
-                "type": "done",
-                "answer": "The assistant could not answer right now. Please try again.",
-                "tools_used": [],
-                "model": model,
-            }
-            yield json.dumps(fallback, ensure_ascii=False) + "\n"
+            yield 'data: {"error":"The assistant could not answer right now. Please try again."}\n\n'
 
     return StreamingResponse(
         events(),
-        media_type="application/x-ndjson",
+        media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
+            "X-Chat-Model": get_settings().CHAT_MODEL,
         },
     )

@@ -48,9 +48,9 @@ export default async function LoginPage({
             const email = normalizeEmail(String(formData.get("email") ?? ""));
             const password = String(formData.get("password") ?? "");
             try {
-              const result = await signIn("credentials", { email, password, redirectTo: destination, redirect: false });
+              const result = await signIn("credentials", { email, password, redirectTo: "/", redirect: false });
               if (result === "/login?error=unavailable") return ERROR_MESSAGES.unavailable;
-              if (result !== destination) return ERROR_MESSAGES.database;
+              if (!result) return ERROR_MESSAGES.database;
             } catch (reason: unknown) {
               if (reason instanceof CredentialsSignin) {
                 return ERROR_MESSAGES[reason.code === "locked" ? "locked" : "invalid"];
@@ -58,11 +58,11 @@ export default async function LoginPage({
               if (reason instanceof AuthError) return ERROR_MESSAGES.unavailable;
               return ERROR_MESSAGES.database;
             }
-            redirect(destination);
+            redirect("/");
           }}
           googleAction={async () => {
             "use server";
-            const url = await signIn("google", { redirect: false, redirectTo: destination })
+            const url = await signIn("google", { redirect: false, redirectTo: "/" })
               .catch(() => null);
             if (!url) return ERROR_MESSAGES.database;
             redirect(url);

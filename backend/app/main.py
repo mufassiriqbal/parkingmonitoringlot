@@ -11,6 +11,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.chat_routes import router as chat_router
 from app.api.routes import router
 from app.api.video_routes import router as video_router
+from app.api.voice_routes import router as voice_router
+from app.core.epoch import write_new_epoch
 from app.core.logging_utils import SecretRedactionFilter
 from app.services.parking_service import service
 from app.video.video_service import video
@@ -21,6 +23,7 @@ for _logger_name in ("", "uvicorn", "uvicorn.error", "uvicorn.access", "fastapi"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    write_new_epoch()
     try:
         service.start()
         video.start()
@@ -83,4 +86,5 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 app.include_router(router)
 app.include_router(video_router)
+app.include_router(voice_router)
 app.include_router(chat_router)
