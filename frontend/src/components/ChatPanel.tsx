@@ -524,7 +524,7 @@ export default function ChatPanel() {
             <VoiceOrb
               key={activeThreadId}
               enabled
-              onQuestion={(text) => sendQuestion(text, true)}
+              onQuestion={(text: string) => sendQuestion(text, true)}
               question={messages.at(-2)?.role === "user" ? messages.at(-2)?.content : undefined}
               answer={lastMessage?.role === "assistant" ? lastMessage.content : undefined}
               speaking={speaking}
